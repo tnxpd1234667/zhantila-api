@@ -1,6 +1,9 @@
 import express from "express";
+import "reflect-metadata";
+import httpLogger from "./cross-cutting/logging/application-logging/http-logger";
 
 const app = express();
+app.use(httpLogger);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
