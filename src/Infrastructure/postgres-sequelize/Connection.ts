@@ -1,4 +1,19 @@
 import { Sequelize } from "sequelize-typescript";
+import {
+  AuditLogs,
+  LocationRequests,
+  Locations,
+  PlatformPermissions,
+  PlatformRolePermissions,
+  PlatformRoles,
+  PlatformSettings,
+  PlatformUserRoles,
+  ShopFollows,
+  ShopLocations,
+  Shops,
+  Users,
+  UserSettings,
+} from "./models";
 
 
 const sequelize = new Sequelize({
@@ -8,7 +23,21 @@ const sequelize = new Sequelize({
   database: process.env.DB_NAME,
   username: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
-  models: [],
+  models: [
+    Locations,
+    Users,
+    LocationRequests,
+    PlatformRoles,
+    PlatformPermissions,
+    PlatformUserRoles,
+    PlatformRolePermissions,
+    Shops,
+    ShopFollows,
+    ShopLocations,
+    PlatformSettings,
+    UserSettings,
+    AuditLogs,
+  ],
   logging: false,
 });
 

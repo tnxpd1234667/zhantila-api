@@ -4,13 +4,23 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 
 ## Current implementation (verified)
 
-- `src/App.ts` creates the Express app with `express.json()` and `express.urlencoded()`. Its only route is `GET /api/v1/public/health`, returning `{ success, message, data }`.
-- `src/Server.ts` loads `dotenv/config`, listens on `PORT` (default 5000), and exits on a listen error.
-- No domain is implemented. `src/domains/users/openapi/` contains only empty placeholder files; there are no routes, controllers, services, repositories, request/response schemas, or models for users, shops, listings, orders, or any other domain.
-- These tracked files are **empty placeholders (0 bytes)**: everything under `src/Infrastructure/openapi/`, `src/Infrastructure/postgres-sequelize/Connection.ts`, `src/Infrastructure/redis-client/Connection.ts`, and `src/domains/users/openapi/` (including `paths/`).
-- The app does not connect to PostgreSQL or Redis. `src/Infrastructure/postgres-sequelize/models/index.js` is untracked and broken (it requires a nonexistent `../config/config.json`); no Sequelize models exist.
-- Not wired up despite being installed or documented: Keycloak authentication, RBAC enforcement, Zod request validation, OpenAPI generation/serving, centralized error middleware, pino logging, audit logging, settings service, Redis caching, Recombee recommendations, Resend email, and Cloudflare Images.
-- No tests or Jest config exist. `npm test` is a stub; `npm run build` is the only lint/typecheck/test gate.
+- `src/App.ts` creates the Express app with `express.json()`, `express.urlencoded()`, and `cookie-parser`, registers Keycloak auth routes under `/auth`, authenticated user-read routes under `/api/v1/users`, the health route `GET /api/v1/public/health`, and the centralized error handler. Success responses use `{ success, message, data }`.
+- `src/Server.ts` loads `dotenv/config`, connects PostgreSQL and Redis, listens on `PORT` (default 5000), and exits on a listen error.
+- The users domain now implements Keycloak login and public registration:
+  - `GET /auth/keycloak/login` starts a login transaction.
+  - `GET /auth/keycloak/register` starts a registration transaction.
+  - `GET /auth/keycloak/callback` consumes the stored transaction (including its `login`/`register` intent), validates the Keycloak ID token, and either logs in an existing user or creates one.
+  - Registration creates a Zhantila UUID, a unique 10-character `ref_code`, assigns the seeded `customer` platform role, loads effective platform permissions, and stores an opaque Redis session (`session:<uuid>`; TTL from `SESSION_TTL_SECONDS`, default 7 days).
+  - Login never creates users or assigns roles; a missing Zhantila user is rejected and directed to registration.
+  - The auth controller sets the session id in the HttpOnly `zhantila_session` cookie (`src/Infrastructure/http/Cookie.ts`); it is not returned in the response body.
+- Users-domain files: `repositories/createUser.repository.ts`, `services/createUser.service.ts`, `services/auth.service.ts`, `controllers/auth.controller.ts`, `routes/auth.route.ts`, `errors/user.errors.ts`, and Keycloak identity/transaction types under `identity-provider/keycloak/`. Sequelize models are no longer in this domain.
+- The users read flow is implemented under `/api/v1/users` behind `AuthMiddleware`: `GET /me` (self profile, `user.read_self`), `GET /:id` (one user, `user.read_one`), and `GET /` (paginated search/filter, sorted by creation date). It uses `GetUsersRepository` (Sequelize), `GetUsersService` (authorization through `GetPermissionService`), `GetUsersController`, Zod schemas under `request-schemas/getUsers.schema.ts`, response types under `response-schemas/getUsers.schema.ts`, and the reusable `validate` middleware in `src/cross-cutting/Validator/validator.ts` (`req.validated`). Deleted users are excluded by default and included when `getDeletedUsers=true`.
+- Persistence models live in `src/Infrastructure/postgres-sequelize/models/` (not in the domain). All 13 migrated tables have `sequelize-typescript` decorator models: `Locations`, `Users`, `LocationRequests`, `PlatformRoles`, `PlatformPermissions`, `PlatformUserRoles`, `PlatformRolePermissions`, `Shops`, `ShopFollows`, `ShopLocations`, `PlatformSettings`, `UserSettings`, and `AuditLogs`. Each model defines an attributes interface, a creation-attributes interface built with Sequelize `Optional`, uses `Model<Attributes, CreationAttributes>`, implements its attributes interface, uses `declare` for Sequelize-managed properties, and defines `@ForeignKey`/`@BelongsTo`/`@HasMany` associations. All models are registered in `Connection.ts`; no new migrations were required.
+- Redis is injected into `AuthRepository` and `CreateUserRepository`; Sequelize is injected into `CreateUserRepository`, `CreateUserService` (for transaction orchestration), and `AuthService` indirectly through `CreateUserRepository`. Transactions are passed explicitly to repository create/role operations.
+- `src/domains/users/openapi/` still contains only empty placeholder files. No listing, order, receipt, logistics, or other business domain exists. Shop, location, settings, follow/location, and audit-log tables now have persistence models only; their domain services/controllers are not implemented.
+- These tracked/known placeholders are still empty: everything under `src/Infrastructure/openapi/` and `src/domains/users/openapi/` (including `paths/`). Other domain/cross-cutting directories exist but are empty scaffolding.
+- Still not implemented: global RBAC enforcement middleware, OpenAPI generation/serving, audit-logging runtime, settings runtime, Recombee recommendations, Resend email, and Cloudflare Images. The centralized error handler/application-error type, HTTP logging, Keycloak auth flow, session cookie helper, authentication middleware, reusable Zod validation middleware, users read flow, and all 13 persistence models are implemented.
+- Jest is configured (`jest.config.js`) with isolated unit tests for the auth, create-user, and get-users services. `npm test` runs Jest; `npm run build` remains the typecheck gate.
 
 ## Persistence (implemented)
 
@@ -18,7 +28,8 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 - `20261105000000-create-initial-schema.js` creates 13 tables: `locations`, `users`, `location_requests`, `platform_roles`, `platform_permissions`, `platform_user_roles`, `platform_role_permissions`, `shops`, `shop_follows`, `shop_locations`, `platform_settings`, `user_settings`, and `audit_logs`.
 - `20261105010000-correct-shops-user-settings-audit-logs.js` changes `shops.owner_id` to `ON DELETE CASCADE`, adds `user_settings_key_unique` on `user_settings.key`, and changes `audit_logs.actor_user_id` to `ON UPDATE CASCADE / ON DELETE SET NULL`.
 - `20261105020000-soft-delete-users-and-user-settings-key.js` adds `users.deleted_at` (nullable `TIMESTAMPTZ`, default `NULL`) as a soft-deletion timestamp and removes the standalone `user_settings_key_unique` constraint on `user_settings.key`; the composite uniqueness constraint is preserved.
-- Schema highlights: PostgreSQL `gen_random_uuid()` defaults; `UNIQUE NULLS NOT DISTINCT` on `locations(name, type, parent_location_id)`; `LOWER(email)` index; partial index on active shops; check constraints for shop status (`unverified|verified|partner`), location type, location-request type/status; unique join constraints for platform RBAC, shop follows, and shop locations.
+- Every table created by the migrations now has a matching model under `src/Infrastructure/postgres-sequelize/models/`. Models reflect the final schema after all three migrations (`users.deleted_at`, cascade actions on `shops.owner_id` and `audit_logs.actor_user_id`, and `user_settings`'s composite-only uniqueness).
+- Schema highlights: PostgreSQL `gen_random_uuid()` defaults; `UNIQUE NULLS NOT DISTINCT` on `locations(name, type, parent_location_id)`; `LOWER(email)` index; partial index on active shops; check constraints for shop status (`unverified|verified|partner`), location type, location-request type/status; unique join constraints for platform RBAC, shop follows, and shop locations. Composite unique indexes for the join tables and `user_settings` are also declared on the models; the `locations` `UNIQUE NULLS NOT DISTINCT` constraint cannot be represented by Sequelize 6 model indexes and remains migration-only.
 - **User settings uniqueness:** `user_settings.key` is **not** independently unique. Uniqueness is enforced by the composite `UNIQUE (key, user_id)` constraint `user_settings_key_user_id_key` (equivalent to one row per `(user_id, key)` pair), so different users may store the same preference key.
 - No tables exist yet for categories, listings, listing comments/reviews, orders, receipts, logistics, reports, feedbacks, notifications, help center, or resellers — even though seeded permissions reference those domains.
 - Seeders live in `src/Infrastructure/postgres-sequelize/seeding/` with shared seed data in `seeding/data/`. RBAC seeders use `data/rbac.js` plus three idempotent seeders: 4 platform roles (`customer`, `moderator`, `admin`, `superadmin`), 106 permissions, 343 role-permission links. `user.create` and `listing_review.delete_self_shop` are intentionally seeded but unassigned.
@@ -29,18 +40,18 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 
 ## Arc42 target vs current gaps
 
-- Target domains: Users, Shops, Listings, Orders, Receipts, Logistics, Recommendation, Reports, Feedbacks, Notifications, Help Center, Resellers. Implemented: none (only empty users OpenAPI placeholders).
-- Target per-domain layers: API (routes, request schemas, controllers, response schemas) → service → data access (repositories, models, migrations), plus authentication middleware. Current code has only `App.ts`, `Server.ts`, migrations, and seeders.
-- Target cross-cutting concerns: Keycloak authentication, platform RBAC plus resource-ownership checks in the service layer, Zod validation middleware, centralized error handling, structured logging/audit logging, and platform/user settings. Current implementation has schema/seed data for RBAC, settings, and audit logs only; no runtime behavior.
+- Target domains: Users, Shops, Listings, Orders, Receipts, Logistics, Recommendation, Reports, Feedbacks, Notifications, Help Center, Resellers. Implemented: Users (Keycloak login and public registration only) plus persistence models for locations, shops, settings, follows, and audit logs; other domain services/controllers are empty scaffolding.
+- Target per-domain layers: API (routes, request schemas, controllers, response schemas) → service → data access (repositories; persistence models now under `src/Infrastructure/postgres-sequelize/models/`), plus authentication middleware. Current code has the users auth and read flows, users repositories/services, all 13 persistence models, migrations, and seeders; most other domain layers are still scaffolds.
+- Target cross-cutting concerns: Keycloak authentication, platform RBAC plus resource-ownership checks in the service layer, Zod validation middleware, centralized error handling, structured logging/audit logging, and platform/user settings. Current implementation has Keycloak login/registration, platform permission loading for sessions, structured HTTP logging, a reusable Zod validation middleware, and a minimal centralized error handler; global RBAC enforcement, resource-ownership checks, and settings runtime behavior are not implemented.
 - Target external systems: PostgreSQL, Redis, Keycloak, Recombee, Resend, Cloudflare Images. Current repo defines only Postgres and Redis containers; there are no app clients or env configuration for Keycloak, Recombee, Resend, or Cloudflare.
-- Target business behavior not implemented: registration and default unverified-shop creation, shop verification, listing/category management, engagement, checkout, reseller commissions, moderation, notifications, help center, and dynamic settings.
+- Target business behavior not implemented: default unverified-shop creation during registration, shop verification, listing/category management, engagement, checkout, reseller commissions, moderation, notifications, help center, and dynamic settings. Public registration itself is implemented.
 - Data model notes: shop statuses match arc42; `users.keycloak_subject` and `users.ref_code` exist for Keycloak identity and reseller attribution. Soft-deletion columns exist for `shops` (`deleted_at`, `is_closed`) and `users` (`deleted_at`, a nullable soft-deletion timestamp); no soft-deletion runtime behavior is implemented.
 - Arc42 documentation is incomplete: no runtime view, level-2 view only for the listing domain, two ADRs, and a short risks list.
 
 ## Commands
 
 - `npm run dev` — `ts-node-dev --respawn --transpile-only src/Server.ts`.
-- `npm run build` — `tsc`; **this is the only lint/typecheck/test gate** (no lint script; `npm test` is a stub; no tests exist).
+- `npm test` — Jest unit tests (isolated; no database/Redis required). `npm run build` — `tsc`; this is the typecheck gate (no lint script).
 - `npm start` — `node dist/Server.js`; run `npm run build` first.
 - `docker compose up -d` — starts Postgres 17 + Redis 7 from `docker-compose.yml` (reads env vars from `.env`).
 - `npm run db:migrate` / `db:migrate:undo` / `db:migrate:undo:all` / `db:migrate:status` / `db:migrate:create` — Sequelize CLI wrappers; config comes from `.sequelizerc` + `config/config.js`. Requires Postgres running.
@@ -55,10 +66,10 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 
 ## Conventions
 
-- Root files are PascalCase (`App.ts`, `Server.ts`); infrastructure directories are camelCase/kebab-ish (`postgres-sequelize`, `redis-client`).
-- Domain code is intended to live under `src/domains/<domain>/`, with shared infrastructure under `src/Infrastructure/`.
+- Root files are PascalCase (`App.ts`, `Server.ts`); the shared infrastructure root is `src/Infrastructure/` (capital I), with subdirectories such as `postgres-sequelize` and `redis-client`.
+- Domain code is intended to live under `src/domains/<domain>/`, with shared infrastructure under `src/Infrastructure/`. Persistence models belong to infrastructure; repositories stay in their domains. The old `src/domains/users/models/` path is gone.
 - `tsconfig.json` is strict, `rootDir: src`, `outDir: dist`, `module: node16`, decorators enabled. `dist/` is gitignored build output; do not edit it.
-- Success response shape already in use: `{ success, message, data }`. Arc42 also defines an error shape `{ success, message, detail }`, but no centralized error handler exists yet.
+- Success response shape already in use: `{ success, message, data }`. Arc42 also defines an error shape `{ success, message, detail }`; the centralized error handler now returns `{ success: false, message, detail }` for `ApplicationError` and a generic 500 for unknown errors.
 - Authorization belongs in the service layer; authentication belongs in route middleware. Neither is implemented. Keep RBAC platform-scope only.
 - Do not add dependencies or architectural layers speculatively; this repo is still being scaffolded.
 
@@ -69,3 +80,54 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 - Run `npm run build` before declaring work complete.
 - Do not run destructive database commands (`db:migrate:undo*`, `seed:undo*`, table drops) without explicit instruction; the dev database is already migrated and seeded.
 - Update this file when the implemented architecture changes.
+
+  ## Authentication and Authorization Architecture
+
+### Authentication(File path: cross-cutting/authentication)
+
+- All routes requiring authentication MUST use the shared `AuthMiddleware`.
+- The authentication middleware retrieves the session ID from the request cookie and validates the session through `SessionService`.
+- Session persistence and retrieval are handled through the shared Redis `SessionRepository`.
+- Successfully authenticated session data MUST be attached to `req.user`.
+- Public routes MUST NOT use the authentication middleware unless authentication is explicitly optional.
+- Authentication failures must return HTTP `401 Unauthorized`.
+
+### Authorization(File path: cross-cutting/authorization)
+
+- All authorization and permission checks MUST be performed through the shared `GetPermissionService`.
+- Domain services requiring authorization MUST call `GetPermissionService` rather than implementing permission checks independently.
+- Authorization MUST NOT be duplicated across controllers, routes, or individual domain services.
+- Platform-level RBAC is used throughout Zhantila. Shop-scoped RBAC MUST NOT be introduced.
+- Permission checks accept `userId`, `permissionName`, and an optional `sessionId`.
+
+### Permission Caching
+
+- User permissions are cached in Redis as part of the authenticated session.
+- When a session ID is provided, `GetPermissionService` MUST check Redis first.
+- If the session exists and its permission list is available, authorization MUST be determined from that list without querying PostgreSQL.
+- If no cached session is available, permission lookup MUST fall back to PostgreSQL through `GetPermissionRepository`.
+- A permission missing from a valid cached permission list MUST result in `false`; it MUST NOT trigger a PostgreSQL fallback.
+- PostgreSQL remains the authoritative source of permission assignments.
+- Do not implement independent Redis permission caching or permission-checking logic in domain services.
+
+### Mandatory Implementation Rules
+
+- Before implementing authentication or authorization functionality, inspect and reuse the existing middleware, services, and repositories.
+- Do not create duplicate authentication middleware, permission services, or repositories.
+- Do not bypass `GetPermissionService` for authorization checks.
+- Do not introduce shop-specific roles or permissions.
+- Preserve the existing authentication and authorization architecture unless explicitly instructed otherwise.
+
+- ## AI Agent Execution and Reporting Guidelines
+
+When performing multi-step implementation tasks:
+
+1. Before executing a significant operation, briefly explain what you intend to do and why.
+2. When running non-obvious shell commands, explain their purpose in plain language.
+3. Distinguish between investigation, implementation, and verification.
+4. When verification fails, explain what failed, what it means, and whether it indicates an actual project problem or a problem with the verification itself.
+5. Do not hide important assumptions or make architectural decisions without explaining them.
+6. Avoid unnecessary investigation of library internals unless it is needed to resolve a specific uncertainty.
+7. Work incrementally and report meaningful milestones instead of producing long streams of unexplained commands.
+
+Explanations should be concise and understandable to a developer who is still learning the underlying technologies.
