@@ -16,16 +16,16 @@ export interface UserRepository {
     getRoleId(
         roleName: string,
         transaction?: Transaction,
-    ): Promise<string>;
+    ): Promise<string | null>;
 
     getUserRole(
         userId: string,
         roleId: string,
         transaction?: Transaction,
-    ): Promise<string>;
+    ): Promise<string | null>;
 
     getUserPlatformRoleId(
         userId: string,
         transaction?: Transaction,
-    ): Promise<string>;
+    ): Promise<string | null>;
 }

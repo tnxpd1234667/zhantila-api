@@ -2,9 +2,6 @@ import type { UserRepository } from "./user.repository";
 import { Users } from "../../../Infrastructure/postgres-sequelize/models/Users";
 import { Sequelize, Transaction } from "sequelize";
 import { PlatformPermissions, PlatformRoles, PlatformUserRoles, PlatformRolePermissions } from "../../../Infrastructure/postgres-sequelize/models";
-import logger from "../../../cross-cutting/logging/application-logging/logger";
-import { RoleNotFoundError } from "../../../cross-cutting/authorization/errors/authorization.errors";
-import { UserRoleAssignmentNotFoundError } from "../errors/user.errors";
 
 
 export class UserRepositoryImpl implements UserRepository {
@@ -71,16 +68,14 @@ export class UserRepositoryImpl implements UserRepository {
   async getRoleId(
     roleName: string,
     transaction?: Transaction,
-  ): Promise<string> {
+  ): Promise<string | null> {
     const role = await PlatformRoles.findOne({
       where: { name: roleName },
       transaction,
     });
 
     if (!role) {
-      throw new RoleNotFoundError(
-        `The platform role "${roleName}" was not found.`,
-      );
+      return null;
     }
 
     return role.id;
@@ -90,14 +85,14 @@ export class UserRepositoryImpl implements UserRepository {
     userId: string,
     roleId: string,
     transaction?: Transaction,
-  ): Promise<string> {
+  ): Promise<string | null> {
     const userRole = await PlatformUserRoles.findOne({
       where: { userId, roleId },
       transaction,
     });
 
     if (!userRole) {
-      throw new UserRoleAssignmentNotFoundError();
+      return null;
     }
 
     return userRole.id;
@@ -106,14 +101,14 @@ export class UserRepositoryImpl implements UserRepository {
   async getUserPlatformRoleId(
     userId: string,
     transaction?: Transaction,
-  ): Promise<string> {
+  ): Promise<string | null> {
     const userRole = await PlatformUserRoles.findOne({
       where: { userId },
       transaction,
     });
 
     if (!userRole) {
-      throw new UserRoleAssignmentNotFoundError();
+      return null;
     }
 
     return userRole.roleId;

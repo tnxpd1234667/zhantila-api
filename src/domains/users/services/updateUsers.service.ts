@@ -1,11 +1,13 @@
 import type { Sequelize } from "sequelize-typescript";
 import { ApplicationError } from "../../../cross-cutting/error_handling/application-error";
 import type { GetPermissionService } from "../../../cross-cutting/authorization/service/getPermission.service";
+import { RoleNotFoundError } from "../../../cross-cutting/authorization/errors/authorization.errors";
 import type { PlatformUserRoles } from "../../../Infrastructure/postgres-sequelize/models/PlatformUserRoles";
 import type { Users } from "../../../Infrastructure/postgres-sequelize/models/Users";
 import {
   ForbiddenError,
   UnauthorizedError,
+  UserNotFoundError,
   UserRoleAssignmentNotFoundError,
   UserRoleUpdateError,
   UserUpdateError,
@@ -56,6 +58,10 @@ export class UpdateUsersService {
         transaction,
       );
 
+      if (!updatedUser) {
+        throw new UserNotFoundError();
+      }
+
       await transaction.commit();
       transactionCommitted = true;
 
@@ -94,10 +100,33 @@ export class UpdateUsersService {
 
     const actorRoleId =
       await this.userRepository.getUserPlatformRoleId(userId);
+
+    if (!actorRoleId) {
+      throw new UserRoleAssignmentNotFoundError();
+    }
+
     const newRoleId = await this.userRepository.getRoleId(newRoleName);
+
+    if (!newRoleId) {
+      throw new RoleNotFoundError(
+        `The platform role "${newRoleName}" was not found.`,
+      );
+    }
+
     const targetCurrentRoleId =
       await this.userRepository.getUserPlatformRoleId(paramUserId);
+
+    if (!targetCurrentRoleId) {
+      throw new UserRoleAssignmentNotFoundError();
+    }
+
     const oldRoleId = await this.userRepository.getRoleId(oldRoleName);
+
+    if (!oldRoleId) {
+      throw new RoleNotFoundError(
+        `The platform role "${oldRoleName}" was not found.`,
+      );
+    }
 
     if (targetCurrentRoleId !== oldRoleId) {
       throw new UserRoleAssignmentNotFoundError();
@@ -107,6 +136,10 @@ export class UpdateUsersService {
       paramUserId,
       targetCurrentRoleId,
     );
+
+    if (!userRoleId) {
+      throw new UserRoleAssignmentNotFoundError();
+    }
 
     const hierarchyAuthorized =
       await this.getPermissionService.checkRoleHierarchy(
@@ -129,6 +162,10 @@ export class UpdateUsersService {
           newRoleId,
           transaction,
         );
+
+      if (!updatedUserRole) {
+        throw new UserRoleAssignmentNotFoundError();
+      }
 
       await transaction.commit();
       transactionCommitted = true;

@@ -19,6 +19,7 @@ import {
   UnauthorizedError,
   UserNotFoundError,
   UserRoleAssignmentNotFoundError,
+  UserRoleUpdateError,
   UserUpdateError,
 } from "../../../errors/user.errors";
 import type { UserRepository } from "../../../repositories/user.repository";
@@ -26,13 +27,13 @@ import { UserUpdateRepository } from "../../../repositories/updateUsers.reposito
 import { GetUsersService } from "../../../services/getUsers.service";
 import { UpdateUsersService } from "../../../services/updateUsers.service";
 import type { UserWithRoleIds } from "../../../types/getUsers.type";
-import { promise } from "zod";
 
 const ACTOR_USER_ID = "10000000-0000-4000-8000-000000000001";
 const TARGET_USER_ID = "10000000-0000-4000-8000-000000000003";
 const ACTOR_ROLE_ID = "20000000-0000-4000-8000-000000000003";
 const TARGET_ROLE_ID = "20000000-0000-4000-8000-000000000001";
 const NEW_ROLE_ID = "20000000-0000-4000-8000-000000000002";
+const OLD_ROLE_ID = "20000000-0000-4000-8000-000000000004";
 const USER_ROLE_ASSIGNMENT_ID = "30000000-0000-4000-8000-000000000001";
 const FORBIDDEN_MESSAGE =
   "You do not have permission to perform this action.";
@@ -177,6 +178,23 @@ describe("UpdateUsersService", () => {
       expect(commitMock).not.toHaveBeenCalled();
     });
 
+    it("throws UserNotFoundError and rolls back when the update repository returns no user", async () => {
+      getPermissionService.getPermission.mockResolvedValue(true);
+      getUsersService.getOneUser.mockResolvedValue(buildUser());
+      userUpdateRepository.updateUser.mockResolvedValue(null);
+
+      const promise = updateUsersService.updateUser(ACTOR_USER_ID, {
+        display_name: "New Name",
+      });
+
+      await expect(promise).rejects.toBeInstanceOf(UserNotFoundError);
+
+      expect(userUpdateRepository.updateUser).toHaveBeenCalledTimes(1);
+      expect(sequelize.transaction).toHaveBeenCalledTimes(1);
+      expect(rollbackMock).toHaveBeenCalledTimes(1);
+      expect(commitMock).not.toHaveBeenCalled();
+    });
+
     it("throws UserUpdateError and rolls back when the update repository fails", async () => {
       getPermissionService.getPermission.mockResolvedValue(true);
       getUsersService.getOneUser.mockResolvedValue(buildUser());
@@ -234,7 +252,7 @@ describe("UpdateUsersService", () => {
   describe("updateUserRole", () => {
     it("throws UnauthorizedError when user id is missing", async () => {
       const promise = updateUsersService.updateUserRole(
-        "", 
+        "",
         TARGET_USER_ID,
         "customer",
         "moderator"
@@ -267,6 +285,232 @@ describe("UpdateUsersService", () => {
       expect(
         getPermissionService.checkRoleHierarchy,
       ).not.toHaveBeenCalled();
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+    });
+
+    it("throws UserRoleAssignmentNotFoundError when the actor has no role assignment", async () => {
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId.mockResolvedValue(null);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "moderator",
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(
+        UserRoleAssignmentNotFoundError,
+      );
+
+      expect(userRepository.getUserPlatformRoleId).toHaveBeenCalledTimes(1);
+      expect(userRepository.getUserPlatformRoleId).toHaveBeenCalledWith(
+        ACTOR_USER_ID,
+      );
+      expect(userRepository.getRoleId).not.toHaveBeenCalled();
+      expect(userRepository.getUserRole).not.toHaveBeenCalled();
+      expect(
+        getPermissionService.checkRoleHierarchy,
+      ).not.toHaveBeenCalled();
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+    });
+
+    it("throws RoleNotFoundError when the new role does not exist", async () => {
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId.mockResolvedValue(ACTOR_ROLE_ID);
+      userRepository.getRoleId.mockResolvedValue(null);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "missing-role",
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(RoleNotFoundError);
+      await expect(promise).rejects.toThrow(
+        'The platform role "missing-role" was not found.',
+      );
+
+      expect(userRepository.getRoleId).toHaveBeenCalledTimes(1);
+      expect(userRepository.getRoleId).toHaveBeenCalledWith("missing-role");
+      expect(userRepository.getUserPlatformRoleId).toHaveBeenNthCalledWith(
+        1,
+        ACTOR_USER_ID,
+      );
+      expect(userRepository.getUserRole).not.toHaveBeenCalled();
+      expect(
+        getPermissionService.checkRoleHierarchy,
+      ).not.toHaveBeenCalled();
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+    });
+
+    it("throws UserRoleAssignmentNotFoundError when the target has no role assignment", async () => {
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId
+        .mockResolvedValueOnce(ACTOR_ROLE_ID)
+        .mockResolvedValueOnce(null);
+      userRepository.getRoleId.mockResolvedValue(NEW_ROLE_ID);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "moderator",
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(
+        UserRoleAssignmentNotFoundError,
+      );
+
+      expect(userRepository.getUserPlatformRoleId).toHaveBeenNthCalledWith(
+        1,
+        ACTOR_USER_ID,
+      );
+      expect(userRepository.getUserPlatformRoleId).toHaveBeenNthCalledWith(
+        2,
+        TARGET_USER_ID,
+      );
+      expect(userRepository.getRoleId).toHaveBeenCalledWith("moderator");
+      expect(userRepository.getUserRole).not.toHaveBeenCalled();
+      expect(
+        getPermissionService.checkRoleHierarchy,
+      ).not.toHaveBeenCalled();
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+    });
+
+    it("throws RoleNotFoundError when the old role does not exist", async () => {
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId
+        .mockResolvedValueOnce(ACTOR_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getRoleId
+        .mockResolvedValueOnce(NEW_ROLE_ID)
+        .mockResolvedValueOnce(null);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "missing-old-role",
+        "moderator",
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(RoleNotFoundError);
+      await expect(promise).rejects.toThrow(
+        'The platform role "missing-old-role" was not found.',
+      );
+
+      expect(userRepository.getRoleId).toHaveBeenNthCalledWith(
+        1,
+        "moderator",
+      );
+      expect(userRepository.getRoleId).toHaveBeenNthCalledWith(
+        2,
+        "missing-old-role",
+      );
+      expect(userRepository.getUserRole).not.toHaveBeenCalled();
+      expect(
+        getPermissionService.checkRoleHierarchy,
+      ).not.toHaveBeenCalled();
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+    });
+
+    it("throws UserRoleAssignmentNotFoundError when the target's current role does not match the expected old role", async () => {
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId
+        .mockResolvedValueOnce(ACTOR_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getRoleId
+        .mockResolvedValueOnce(NEW_ROLE_ID)
+        .mockResolvedValueOnce(OLD_ROLE_ID);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "moderator",
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(
+        UserRoleAssignmentNotFoundError,
+      );
+
+      expect(userRepository.getUserPlatformRoleId).toHaveBeenNthCalledWith(
+        1,
+        ACTOR_USER_ID,
+      );
+      expect(userRepository.getUserPlatformRoleId).toHaveBeenNthCalledWith(
+        2,
+        TARGET_USER_ID,
+      );
+      expect(userRepository.getRoleId).toHaveBeenNthCalledWith(
+        1,
+        "moderator",
+      );
+      expect(userRepository.getRoleId).toHaveBeenNthCalledWith(
+        2,
+        "customer",
+      );
+      expect(userRepository.getUserRole).not.toHaveBeenCalled();
+      expect(
+        getPermissionService.checkRoleHierarchy,
+      ).not.toHaveBeenCalled();
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+    });
+
+    it("throws UserRoleAssignmentNotFoundError when the role assignment record cannot be found", async () => {
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId
+        .mockResolvedValueOnce(ACTOR_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getRoleId
+        .mockResolvedValueOnce(NEW_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getUserRole.mockResolvedValue(null);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "moderator",
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(
+        UserRoleAssignmentNotFoundError,
+      );
+
+      expect(userRepository.getUserRole).toHaveBeenCalledTimes(1);
+      expect(userRepository.getUserRole).toHaveBeenCalledWith(
+        TARGET_USER_ID,
+        TARGET_ROLE_ID,
+      );
+      expect(
+        getPermissionService.checkRoleHierarchy,
+      ).not.toHaveBeenCalled();
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+    });
+
+    it("propagates unexpected repository errors from the pre-transaction lookups", async () => {
+      const databaseError = new Error("database unavailable");
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId.mockRejectedValue(databaseError);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "moderator",
+      );
+
+      await expect(promise).rejects.toBe(databaseError);
+
       expect(sequelize.transaction).not.toHaveBeenCalled();
       expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
     });
@@ -304,32 +548,21 @@ describe("UpdateUsersService", () => {
       expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
     });
 
-    it("throws RoleNotFoundError when the new role does not exist", async () => {
-      getPermissionService.getPermission.mockResolvedValue(true);
-      userRepository.getUserPlatformRoleId.mockResolvedValue(ACTOR_ROLE_ID);
-      userRepository.getRoleId.mockRejectedValue(new RoleNotFoundError());
-
-      const promise = updateUsersService.updateUserRole(
-        ACTOR_USER_ID,
-        TARGET_USER_ID,
-        "customer",
-        "missing-role",
-      );
-
-      await expect(promise).rejects.toBeInstanceOf(RoleNotFoundError);
-
-      expect(userRepository.getRoleId).toHaveBeenCalledTimes(1);
-      expect(userRepository.getRoleId).toHaveBeenCalledWith("missing-role");
-      expect(sequelize.transaction).not.toHaveBeenCalled();
-      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
-    });
-
-    it("throws UserRoleAssignmentNotFoundError when the target has no old role assignment", async () => {
+    it("throws UserRoleUpdateError and rolls back when the update repository fails", async () => {
       getPermissionService.getPermission.mockResolvedValue(true);
       userRepository.getUserPlatformRoleId
         .mockResolvedValueOnce(ACTOR_ROLE_ID)
-        .mockRejectedValueOnce(new UserRoleAssignmentNotFoundError());
-      userRepository.getRoleId.mockResolvedValue(NEW_ROLE_ID);
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getRoleId
+        .mockResolvedValueOnce(NEW_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getUserRole.mockResolvedValue(
+        USER_ROLE_ASSIGNMENT_ID,
+      );
+      getPermissionService.checkRoleHierarchy.mockResolvedValue(true);
+      userUpdateRepository.updateUserRole.mockRejectedValue(
+        new Error("write failed"),
+      );
 
       const promise = updateUsersService.updateUserRole(
         ACTOR_USER_ID,
@@ -338,15 +571,12 @@ describe("UpdateUsersService", () => {
         "moderator",
       );
 
-      await expect(promise).rejects.toBeInstanceOf(
-        UserRoleAssignmentNotFoundError,
-      );
+      await expect(promise).rejects.toBeInstanceOf(UserRoleUpdateError);
 
-      expect(userRepository.getUserPlatformRoleId).toHaveBeenCalledWith(
-        TARGET_USER_ID,
-      );
-      expect(sequelize.transaction).not.toHaveBeenCalled();
-      expect(userUpdateRepository.updateUserRole).not.toHaveBeenCalled();
+      expect(sequelize.transaction).toHaveBeenCalledTimes(1);
+      expect(userUpdateRepository.updateUserRole).toHaveBeenCalledTimes(1);
+      expect(rollbackMock).toHaveBeenCalledTimes(1);
+      expect(commitMock).not.toHaveBeenCalled();
     });
 
     it("updates the existing role assignment and commits after all authorization checks", async () => {

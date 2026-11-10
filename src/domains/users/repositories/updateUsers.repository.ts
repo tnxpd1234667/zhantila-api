@@ -4,21 +4,17 @@ import {
   Users,
   type UsersAttributes,
 } from "../../../Infrastructure/postgres-sequelize/models/Users";
-import {
-  UserNotFoundError,
-  UserRoleAssignmentNotFoundError,
-} from "../errors/user.errors";
 import type { UpdateUserData } from "../types/updateUsers.type";
 
 export class UserUpdateRepository {
   async updateUser(
     payload: UpdateUserData,
     transaction: Transaction,
-  ): Promise<Users> {
+  ): Promise<Users | null> {
     const user = await Users.findByPk(payload.userId, { transaction });
 
     if (!user) {
-      throw new UserNotFoundError();
+      return null;
     }
 
     const changes: Partial<UsersAttributes> = {};
@@ -40,13 +36,13 @@ export class UserUpdateRepository {
     userRoleId: string,
     newRoleId: string,
     transaction: Transaction,
-  ): Promise<PlatformUserRoles> {
+  ): Promise<PlatformUserRoles | null> {
     const userRole = await PlatformUserRoles.findByPk(userRoleId, {
       transaction,
     });
 
     if (!userRole) {
-      throw new UserRoleAssignmentNotFoundError();
+      return null;
     }
 
     await userRole.update({ roleId: newRoleId }, { transaction });
