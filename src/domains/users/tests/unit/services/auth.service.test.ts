@@ -6,12 +6,12 @@ import {
   beforeEach,
   afterEach,
 } from "@jest/globals";
-import { AuthService, KeycloakCallbackResult } from "../../services/auth.service";
-import { AuthRepository } from "../../repositories/auth.repository";
-import { UserRepository } from "../../repositories/user.repository";
-import { KeycloakAuthIntent, KeycloakIdentity } from "../../identity-provider/keycloak/keycloak-identity";
-import KeycloakClient from "../../identity-provider/keycloak/KeycloakClient";
-import { Users } from "../../../../Infrastructure/postgres-sequelize/models";
+import { AuthService, KeycloakCallbackResult } from "../../../services/auth.service";
+import { AuthRepository } from "../../../repositories/auth.repository";
+import { UserRepository } from "../../../repositories/user.repository";
+import { KeycloakAuthIntent, KeycloakIdentity } from "../../../identity-provider/keycloak/keycloak-identity";
+import KeycloakClient from "../../../identity-provider/keycloak/KeycloakClient";
+import { Users } from "../../../../../Infrastructure/postgres-sequelize/models";
 
 describe("AuthService", () => {
     let authService: AuthService;

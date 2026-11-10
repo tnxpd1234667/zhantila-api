@@ -11,20 +11,20 @@ import type { Sequelize } from "sequelize-typescript";
 import {
   CreateUserService,
   type CreateUserInput,
-} from "../../services/createUser.service";
-import { CreateUserRepository } from "../../repositories/createUser.repository";
-import { UserRepository } from "../../repositories/user.repository";
+} from "../../../services/createUser.service";
+import { CreateUserRepository } from "../../../repositories/createUser.repository";
+import { UserRepository } from "../../../repositories/user.repository";
 import {
   CustomerRoleNotFoundError,
   InvalidIdentityError,
   SessionCreationError,
   UserAlreadyExistsError,
-} from "../../errors/user.errors";
-import { ApplicationError } from "../../../../cross-cutting/error_handling/application-error";
+} from "../../../errors/user.errors";
+import { ApplicationError } from "../../../../../cross-cutting/error_handling/application-error";
 import {
   PlatformUserRoles,
   Users,
-} from "../../../../Infrastructure/postgres-sequelize/models";
+} from "../../../../../Infrastructure/postgres-sequelize/models";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
