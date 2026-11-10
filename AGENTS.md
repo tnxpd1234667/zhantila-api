@@ -136,3 +136,10 @@ When performing multi-step implementation tasks:
 7. Work incrementally and report meaningful milestones instead of producing long streams of unexplained commands.
 
 Explanations should be concise and understandable to a developer who is still learning the underlying technologies.
+## Mandatory Backend Architecture Rules
+
+Before implementing, modifying, or refactoring backend code, read and follow:
+
+-   `/docs/BACKEND_ARCHITECTURE_RULES.md`
+
+These rules are mandatory and apply to all backend domains, layers, and tests. If an existing implementation violates these rules, do not reproduce the violation in new code.
