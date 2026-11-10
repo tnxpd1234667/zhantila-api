@@ -21,6 +21,10 @@ import { GetUsersRepository } from "./domains/users/repositories/getUsers.reposi
 import { GetUsersService } from "./domains/users/services/getUsers.service";
 import { GetUsersController } from "./domains/users/controllers/getUsers.controller";
 import { createGetUsersRoutes } from "./domains/users/routes/getUsers.route";
+import { UserUpdateRepository } from "./domains/users/repositories/updateUsers.repository";
+import { UpdateUsersService } from "./domains/users/services/updateUsers.service";
+import { UpdateUserController } from "./domains/users/controllers/updateUsers.controller";
+import { createUpdateUsersRoutes } from "./domains/users/routes/updateUsers.route";
 
 
 declare module "express-serve-static-core" {
@@ -68,12 +72,26 @@ const getUsersService = new GetUsersService(
   getPermissionService,
 );
 const getUsersController = new GetUsersController(getUsersService);
+const userUpdateRepository = new UserUpdateRepository();
+const updateUsersService = new UpdateUsersService(
+  getUsersService,
+  userUpdateRepository,
+  userRepository,
+  getPermissionService,
+  sequelize,
+);
+const updateUserController = new UpdateUserController(updateUsersService);
 
 app.use("/auth", createAuthRoutes(authController));
 app.use(
   "/api/v1/users",
   authenticate.authenticate,
   createGetUsersRoutes(getUsersController),
+);
+app.use(
+  "/api/v1/users",
+  authenticate.authenticate,
+  createUpdateUsersRoutes(updateUserController),
 );
 
 

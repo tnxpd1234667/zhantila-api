@@ -72,3 +72,32 @@ export class InvalidIdentityError extends ApplicationError {
     });
   }
 }
+
+export class UserRoleAssignmentNotFoundError extends ApplicationError {
+  constructor(message = "The user role assignment was not found.") {
+    super(message, {
+      statusCode: 404,
+      code: "USER_ROLE_ASSIGNMENT_NOT_FOUND",
+    });
+  }
+}
+
+export class UserUpdateError extends ApplicationError {
+  constructor(cause?: unknown) {
+    super("Unable to update the user profile.", {
+      statusCode: 500,
+      code: "USER_UPDATE_FAILED",
+      cause,
+    });
+  }
+}
+
+export class UserRoleUpdateError extends ApplicationError {
+  constructor(cause?: unknown) {
+    super("Unable to update the user role.", {
+      statusCode: 500,
+      code: "USER_ROLE_UPDATE_FAILED",
+      cause,
+    });
+  }
+}

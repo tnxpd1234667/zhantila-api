@@ -12,4 +12,20 @@ export interface UserRepository {
         userId: string,
         transaction?: Transaction,
     ): Promise<string[]>;
+
+    getRoleId(
+        roleName: string,
+        transaction?: Transaction,
+    ): Promise<string>;
+
+    getUserRole(
+        userId: string,
+        roleId: string,
+        transaction?: Transaction,
+    ): Promise<string>;
+
+    getUserPlatformRoleId(
+        userId: string,
+        transaction?: Transaction,
+    ): Promise<string>;
 }
