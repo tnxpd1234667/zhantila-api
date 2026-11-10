@@ -1,9 +1,16 @@
+import { Transaction } from "sequelize";
 import type { GetPermissionService } from "../../../cross-cutting/authorization/service/getPermission.service";
 import type { PaginationResponse } from "../../../shared/types/pagination";
-import type { Users } from "../../../Infrastructure/postgres-sequelize/models/Users";
-import { ForbiddenError, UserNotFoundError } from "../errors/user.errors";
+import {
+  ForbiddenError,
+  UnauthorizedError,
+  UserNotFoundError,
+} from "../errors/user.errors";
 import type { GetUsersRepository } from "../repositories/getUsers.repository";
-import type { GetAllUsersParams } from "../types/getUsers.type";
+import type {
+  GetAllUsersParams,
+  UserWithRoleIds,
+} from "../types/getUsers.type";
 
 export class GetUsersService {
   constructor(
@@ -13,9 +20,15 @@ export class GetUsersService {
 
   async getOneUser(
     userId: string,
+    paramUserId: string,
     getDeletedUsers = false,
     isSelf = false,
-  ): Promise<Users> {
+    transaction?: Transaction
+  ): Promise<UserWithRoleIds> {
+    if (!userId) {
+      throw new UnauthorizedError();
+    }
+
     const permissionName = isSelf ? "user.read_self" : "user.read_one";
 
     const authorized = await this.getPermissionService.getPermission(
@@ -28,8 +41,9 @@ export class GetUsersService {
     }
 
     const user = await this.getUsersRepository.getOneUser(
-      userId,
+      paramUserId,
       getDeletedUsers,
+      transaction
     );
 
     if (!user) {
@@ -40,8 +54,23 @@ export class GetUsersService {
   }
 
   async getAllUsers(
+    userId: string,
     params: GetAllUsersParams,
-  ): Promise<PaginationResponse<Users>> {
-    return this.getUsersRepository.getAllUsers(params);
+    transaction?: Transaction
+  ): Promise<PaginationResponse<UserWithRoleIds>> {
+    if (!userId) {
+      throw new UnauthorizedError();
+    }
+
+    const authorized = await this.getPermissionService.getPermission(
+      userId,
+      "user.read_all",
+    );
+
+    if (!authorized) {
+      throw new ForbiddenError();
+    }
+
+    return this.getUsersRepository.getAllUsers(params, transaction);
   }
 }

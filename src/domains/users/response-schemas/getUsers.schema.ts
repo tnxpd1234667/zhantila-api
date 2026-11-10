@@ -7,6 +7,7 @@ export interface GetOneUser {
   display_name: string;
   ref_code?: string | null;
   location_id: string;
+  userRoleIds: string[];
   created_at: Date;
   updated_at: Date;
 }

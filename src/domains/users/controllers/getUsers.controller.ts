@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { ApplicationError } from "../../../cross-cutting/error_handling/application-error";
 import type { Response as ApiResponse } from "../../../shared/types/response";
-import type { Users } from "../../../Infrastructure/postgres-sequelize/models/Users";
 import { UnauthorizedError } from "../errors/user.errors";
 import type {
   GetAllUsers as GetAllUsersRequest,
@@ -12,6 +11,7 @@ import type {
   GetOneUser as GetOneUserResponse,
 } from "../response-schemas/getUsers.schema";
 import type { GetUsersService } from "../services/getUsers.service";
+import type { UserWithRoleIds } from "../types/getUsers.type";
 
 export class GetUsersController {
   constructor(private readonly getUsersService: GetUsersService) {}
@@ -28,7 +28,12 @@ export class GetUsersController {
         throw new UnauthorizedError();
       }
 
-      const user = await this.getUsersService.getOneUser(userId, false, true);
+      const user = await this.getUsersService.getOneUser(
+        userId,
+        userId,
+        false,
+        true,
+      );
 
       res.status(200).json({
         success: true,
@@ -53,12 +58,18 @@ export class GetUsersController {
         | Pick<GetOneUserRequest, "getDeletedUsers">
         | undefined;
 
+      const actorUserId = req.user?.userId ?? req.user?.id;
+
+      if (!actorUserId) {
+        throw new UnauthorizedError();
+      }
+
       const rawUserId = req.params.id;
-      const userId =
+      const paramUserId =
         params?.id ?? (Array.isArray(rawUserId) ? rawUserId[0] : rawUserId);
       const getDeletedUsers = query?.getDeletedUsers ?? false;
 
-      if (!userId) {
+      if (!paramUserId) {
         throw new ApplicationError("Invalid user id.", {
           statusCode: 400,
           code: "INVALID_USER_ID",
@@ -66,7 +77,8 @@ export class GetUsersController {
       }
 
       const user = await this.getUsersService.getOneUser(
-        userId,
+        actorUserId,
+        paramUserId,
         getDeletedUsers,
         false,
       );
@@ -89,6 +101,12 @@ export class GetUsersController {
     try {
       const query = req.validated?.query as GetAllUsersRequest | undefined;
 
+      const actorUserId = req.user?.userId ?? req.user?.id;
+
+      if (!actorUserId) {
+        throw new UnauthorizedError();
+      }
+
       if (!query) {
         throw new ApplicationError("Invalid request query.", {
           statusCode: 400,
@@ -96,7 +114,10 @@ export class GetUsersController {
         });
       }
 
-      const result = await this.getUsersService.getAllUsers(query);
+      const result = await this.getUsersService.getAllUsers(
+        actorUserId,
+        query,
+      );
 
       res.status(200).json({
         success: true,
@@ -111,7 +132,7 @@ export class GetUsersController {
     }
   }
 
-  private toGetOneUserResponse(user: Users): GetOneUserResponse {
+  private toGetOneUserResponse(user: UserWithRoleIds): GetOneUserResponse {
     return {
       id: user.id,
       keycloak_subject: user.keycloakSubject,
@@ -119,6 +140,7 @@ export class GetUsersController {
       display_name: user.displayName,
       ref_code: user.refCode,
       location_id: user.locationId,
+      userRoleIds: user.userRoleIds,
       created_at: user.createdAt,
       updated_at: user.updatedAt,
     };

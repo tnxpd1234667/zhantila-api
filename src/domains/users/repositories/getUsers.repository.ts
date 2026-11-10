@@ -1,11 +1,15 @@
-import { Op, type WhereOptions } from "sequelize";
+import { Op, Transaction, type WhereOptions } from "sequelize";
 import type { Sequelize } from "sequelize-typescript";
 import type { PaginationResponse } from "../../../shared/types/pagination";
+import { PlatformUserRoles } from "../../../Infrastructure/postgres-sequelize/models/PlatformUserRoles";
 import {
   Users,
   type UsersAttributes,
 } from "../../../Infrastructure/postgres-sequelize/models/Users";
-import type { GetAllUsersParams } from "../types/getUsers.type";
+import type {
+  GetAllUsersParams,
+  UserWithRoleIds,
+} from "../types/getUsers.type";
 
 export class GetUsersRepository {
   constructor(private readonly sequelize: Sequelize) {}
@@ -13,19 +17,32 @@ export class GetUsersRepository {
   async getOneUser(
     userId: string,
     getDeletedUsers = false,
-  ): Promise<Users | null> {
+    transaction?: Transaction
+  ): Promise<UserWithRoleIds | null> {
     const where: WhereOptions<UsersAttributes> = { id: userId };
 
     if (!getDeletedUsers) {
       where.deletedAt = null;
     }
 
-    return Users.findOne({ where });
+    const user = await Users.findOne({
+      where,
+      include: [
+        {
+          model: PlatformUserRoles,
+          as: "platformUserRoles",
+          required: false,
+        },
+      ],
+      transaction
+    });
+
+    return user ? this.withRoleIds(user) : null;
   }
 
   async getAllUsers(
-    params: GetAllUsersParams,
-  ): Promise<PaginationResponse<Users>> {
+    params: GetAllUsersParams, transaction?: Transaction
+  ): Promise<PaginationResponse<UserWithRoleIds>> {
     const { page, limit, search, order, location_id, getDeletedUsers } = params;
 
     const searchTerm = search?.trim();
@@ -46,18 +63,35 @@ export class GetUsersRepository {
 
     const { rows, count } = await Users.findAndCountAll({
       where,
+      include: [
+        {
+          model: PlatformUserRoles,
+          as: "platformUserRoles",
+          required: false,
+        },
+      ],
+      distinct: true,
       order: [["createdAt", order === "asc" ? "ASC" : "DESC"]],
       limit,
       offset: (page - 1) * limit,
+      transaction
     });
 
     return {
-      data: rows,
+      data: rows.map((user) => this.withRoleIds(user)),
       meta: {
         page,
         limit,
         total: count,
       },
     };
+  }
+
+  private withRoleIds(user: Users): UserWithRoleIds {
+    return Object.assign(user, {
+      userRoleIds: (user.platformUserRoles ?? []).map(
+        (userRole) => userRole.id,
+      ),
+    });
   }
 }
