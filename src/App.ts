@@ -25,6 +25,10 @@ import { UserUpdateRepository } from "./domains/users/repositories/updateUsers.r
 import { UpdateUsersService } from "./domains/users/services/updateUsers.service";
 import { UpdateUserController } from "./domains/users/controllers/updateUsers.controller";
 import { createUpdateUsersRoutes } from "./domains/users/routes/updateUsers.route";
+import { DeleteUserRepository } from "./domains/users/repositories/deleteUser.repository";
+import { DeleteUserService } from "./domains/users/services/deleteUser.service";
+import { DeleteUserController } from "./domains/users/controllers/deleteUser.controller";
+import { createDeleteUserRoutes } from "./domains/users/routes/deleteUser.route";
 
 
 declare module "express-serve-static-core" {
@@ -82,6 +86,15 @@ const updateUsersService = new UpdateUsersService(
 );
 const updateUserController = new UpdateUserController(updateUsersService);
 
+const deleteUserRepository = new DeleteUserRepository();
+const deleteUserService = new DeleteUserService(
+  userRepository,
+  deleteUserRepository,
+  getPermissionService,
+  sequelize,
+);
+const deleteUserController = new DeleteUserController(deleteUserService);
+
 app.use("/auth", createAuthRoutes(authController));
 app.use(
   "/api/v1/users",
@@ -92,6 +105,11 @@ app.use(
   "/api/v1/users",
   authenticate.authenticate,
   createUpdateUsersRoutes(updateUserController),
+);
+app.use(
+  "/api/v1/users",
+  authenticate.authenticate,
+  createDeleteUserRoutes(deleteUserController),
 );
 
 
@@ -106,6 +124,7 @@ app.get("/api/v1/public/health", (_req, res) => {
   });
 });
 
+//authenticate test route
 app.get("/api/v1/public/auth/test", authenticate.authenticate, (req, res) => {
   const userId = req.user;
   res.status(200).json({

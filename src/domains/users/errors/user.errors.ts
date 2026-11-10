@@ -101,3 +101,23 @@ export class UserRoleUpdateError extends ApplicationError {
     });
   }
 }
+
+export class UserDeletionError extends ApplicationError {
+  constructor(cause?: unknown) {
+    super("Unable to delete the user.", {
+      statusCode: 500,
+      code: "USER_DELETION_FAILED",
+      cause,
+    });
+  }
+}
+
+export class UserRoleDeletionError extends ApplicationError {
+  constructor(cause?: unknown) {
+    super("Unable to delete the user role assignment.", {
+      statusCode: 500,
+      code: "USER_ROLE_DELETION_FAILED",
+      cause,
+    });
+  }
+}
