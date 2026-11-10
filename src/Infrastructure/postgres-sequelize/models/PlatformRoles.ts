@@ -18,12 +18,16 @@ import { PlatformUserRoles } from "./PlatformUserRoles";
 export interface PlatformRolesAttributes {
   id: string;
   name: string;
+  weight: number;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export interface PlatformRolesCreationAttributes
-  extends Optional<PlatformRolesAttributes, "id" | "createdAt" | "updatedAt"> {}
+  extends Optional<
+    PlatformRolesAttributes,
+    "id" | "createdAt" | "updatedAt"
+  > {}
 
 @Table({
   tableName: "platform_roles",
@@ -43,6 +47,10 @@ export class PlatformRoles
   @Unique
   @Column({ type: DataType.STRING(100), field: "name" })
   declare name: string;
+
+  @AllowNull(false)
+  @Column({ type: DataType.INTEGER, field: "weight" })
+  declare weight: number;
 
   @CreatedAt
   declare createdAt: Date;
