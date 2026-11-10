@@ -1,10 +1,15 @@
-import { Sequelize } from "sequelize";
+import { Op } from "sequelize";
 import { PlatformRoles } from "../../../Infrastructure/postgres-sequelize/models";
 import { PlatformUserRoles } from "../../../Infrastructure/postgres-sequelize/models";
 import { PlatformPermissions } from "../../../Infrastructure/postgres-sequelize/models";
 import { PlatformRolePermissions } from "../../../Infrastructure/postgres-sequelize/models";
 import Redis from "ioredis";
 
+export interface RoleHierarchyWeights {
+    actorRoleWeight: number;
+    newRoleWeight: number;
+    targetUserRoleWeight: number;
+}
 
 export class GetPermissionRepository {
     constructor (private readonly redis: Redis){}
@@ -40,6 +45,43 @@ export class GetPermissionRepository {
 
         const sessionData = JSON.parse(session);
         return sessionData.permissions;
+    }
+
+    async getRoleHierarchy(
+        actorRoleId: string,
+        newRoleId: string,
+        targetUserRoleId: string,
+    ): Promise<RoleHierarchyWeights | null> {
+        const roleIds = [
+            ...new Set([actorRoleId, newRoleId, targetUserRoleId]),
+        ];
+
+        const roles = await PlatformRoles.findAll({
+            where: { id: { [Op.in]: roleIds } },
+            attributes: ["id", "weight"],
+        });
+
+        const weightsByRoleId = new Map(
+            roles.map((role) => [role.id, role.weight]),
+        );
+
+        const actorRoleWeight = weightsByRoleId.get(actorRoleId);
+        const newRoleWeight = weightsByRoleId.get(newRoleId);
+        const targetUserRoleWeight = weightsByRoleId.get(targetUserRoleId);
+
+        if (
+            actorRoleWeight === undefined ||
+            newRoleWeight === undefined ||
+            targetUserRoleWeight === undefined
+        ) {
+            return null;
+        }
+
+        return {
+            actorRoleWeight,
+            newRoleWeight,
+            targetUserRoleWeight,
+        };
     }
     
 }

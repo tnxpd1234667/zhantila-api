@@ -1,6 +1,7 @@
 'use strict';
 
 const { ROLES } = require('./data/rbac');
+const { ROLE_WEIGHTS } = require('./data/role-weights');
 
 module.exports = {
   async up(queryInterface) {
@@ -13,6 +14,7 @@ module.exports = {
         'platform_roles',
         ROLES.map((name) => ({
           name,
+          weight: ROLE_WEIGHTS[name],
           created_at: timestamp,
           updated_at: timestamp,
         })),
