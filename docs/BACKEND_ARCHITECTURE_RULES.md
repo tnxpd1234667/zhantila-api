@@ -279,22 +279,29 @@ Expected success response:
 Do not introduce inconsistent response structures.
 
 ---
-
 # 4. Testing Architecture
 
-The testing directory follows this structure:
+### Test Directory Organization and Jest Configuration
+
+1. **Domain-specific tests must live inside their respective domain.** Do not create a root-level `tests/` directory for tests belonging to a specific domain.
+
+2. Each domain must organize its tests using this structure:
 
 ```text
-tests/
-├── unit/
-│   ├── repositories/
-│   └── services/
-└── super/
+src/
+└── domains/
+    └── shops/
+        └── tests/
+            └── unit/
+                ├── repositories/
+                └── services/
 ```
 
-Each directory has a specific testing responsibility.
+3. When implementing tests for a domain, place them inside that domain's existing test structure. Apply the same convention to all other domains.
 
-Do not mix testing responsibilities between these directories.
+4. **Jest configuration must reflect the actual project directory structure.** The existing `src` root should discover domain-specific tests. Do not add `<rootDir>/tests` or any other directory to Jest's `roots` unless that directory actually exists and is intentionally part of the project's test organization.
+
+5. Before modifying Jest configuration, inspect the existing configuration and verify that the proposed changes are necessary. Do not modify test discovery configuration merely to accommodate tests placed in the wrong directory.
 
 ## 4.1. Unit Tests — Repositories
 
