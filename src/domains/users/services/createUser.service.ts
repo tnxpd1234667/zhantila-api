@@ -32,12 +32,37 @@ export class CreateUserService {
     private readonly sequelize: Sequelize,
   ) {}
 
-  async createUser(input: CreateUserInput): Promise<CreateUserResult> {
+  async createUser(
+    input: CreateUserInput,
+    transaction?: Transaction,
+  ): Promise<CreateUserResult> {
     this.validateIdentity(input);
 
-    for (let attempt = 1; attempt <= MAX_REF_CODE_ATTEMPTS; attempt++) {
+    if (transaction) {
       try {
-        return await this.createUserInTransaction(input);
+        return await this.createUserWithTransaction(
+          input,
+          transaction,
+          false,
+        );
+      } catch (error) {
+        if (error instanceof UniqueConstraintError) {
+          throw new UserAlreadyExistsError();
+        }
+
+        throw error;
+      }
+    }
+
+    for (let attempt = 1; attempt <= MAX_REF_CODE_ATTEMPTS; attempt++) {
+      const ownedTransaction = await this.sequelize.transaction();
+
+      try {
+        return await this.createUserWithTransaction(
+          input,
+          ownedTransaction,
+          true,
+        );
       } catch (error) {
         if (!(error instanceof UniqueConstraintError)) {
           throw error;
@@ -63,56 +88,21 @@ export class CreateUserService {
     );
   }
 
-  private async createUserInTransaction(
+  private async createUserWithTransaction(
     input: CreateUserInput,
+    transaction: Transaction,
+    ownsTransaction: boolean,
   ): Promise<CreateUserResult> {
-    const transaction = await this.sequelize.transaction();
     let transactionCommitted = false;
 
     try {
-      const existing =
-        await this.userRepository.findByKeycloakSubject(
-          input.subject,
-          transaction,
-        );
+      const { user, permissions } =
+        await this.createUserInTransaction(input, transaction);
 
-      if (existing) {
-        throw new UserAlreadyExistsError();
+      if (ownsTransaction) {
+        await transaction.commit();
+        transactionCommitted = true;
       }
-
-      const userId = randomUUID();
-      const refCode = await this.generateUniqueRefCode(transaction);
-
-      const user = await this.createUserRepository.createUser(
-        {
-          id: userId,
-          keycloakSubject: input.subject,
-          email: input.email,
-          displayName: this.buildDisplayName(input),
-          refCode,
-          locationId: input.locationId,
-          deletedAt: null,
-        },
-        transaction,
-      );
-
-      const customerRoleId =
-        await this.createUserRepository.findCustomerRoleId(transaction);
-
-      await this.createUserRepository.createUserRole(
-        user.id,
-        customerRoleId,
-        transaction,
-      );
-
-      const permissions =
-        await this.userRepository.getUserPermissions(
-          user.id,
-          transaction,
-        );
-
-      await transaction.commit();
-      transactionCommitted = true;
 
       const sessionId = randomUUID();
 
@@ -129,12 +119,58 @@ export class CreateUserService {
 
       return { user, sessionId };
     } catch (error) {
-      if (!transactionCommitted) {
+      if (ownsTransaction && !transactionCommitted) {
         await transaction.rollback();
       }
 
       throw error;
     }
+  }
+
+  private async createUserInTransaction(
+    input: CreateUserInput,
+    transaction: Transaction,
+  ): Promise<{ user: Users; permissions: string[] }> {
+    const existing = await this.userRepository.findByKeycloakSubject(
+      input.subject,
+      transaction,
+    );
+
+    if (existing) {
+      throw new UserAlreadyExistsError();
+    }
+
+    const userId = randomUUID();
+    const refCode = await this.generateUniqueRefCode(transaction);
+
+    const user = await this.createUserRepository.createUser(
+      {
+        id: userId,
+        keycloakSubject: input.subject,
+        email: input.email,
+        displayName: this.buildDisplayName(input),
+        refCode,
+        locationId: input.locationId,
+        deletedAt: null,
+      },
+      transaction,
+    );
+
+    const customerRoleId =
+      await this.createUserRepository.findCustomerRoleId(transaction);
+
+    await this.createUserRepository.createUserRole(
+      user.id,
+      customerRoleId,
+      transaction,
+    );
+
+    const permissions = await this.userRepository.getUserPermissions(
+      user.id,
+      transaction,
+    );
+
+    return { user, permissions };
   }
 
   private async generateUniqueRefCode(

@@ -24,6 +24,7 @@ export class DeleteUserService {
     userId: string,
     isSelf: boolean,
     paramUserId?: string,
+    transaction?: Transaction,
   ): Promise<boolean> {
     if (!userId) {
       throw new UnauthorizedError();
@@ -61,20 +62,28 @@ export class DeleteUserService {
       throw new UserRoleAssignmentNotFoundError();
     }
 
-    const transaction = await this.sequelize.transaction();
+    const ownsTransaction = !transaction;
+    const activeTransaction =
+      transaction ?? (await this.sequelize.transaction());
     let transactionCommitted = false;
 
     try {
-      await this.deleteUserRecord(targetUserId, transaction);
-      await this.deleteUserRoleRecord(targetUserId, roleId, transaction);
+      await this.deleteUserRecord(targetUserId, activeTransaction);
+      await this.deleteUserRoleRecord(
+        targetUserId,
+        roleId,
+        activeTransaction,
+      );
 
-      await transaction.commit();
-      transactionCommitted = true;
+      if (ownsTransaction) {
+        await activeTransaction.commit();
+        transactionCommitted = true;
+      }
 
       return true;
     } catch (error) {
-      if (!transactionCommitted) {
-        await transaction.rollback();
+      if (ownsTransaction && !transactionCommitted) {
+        await activeTransaction.rollback();
       }
 
       throw error;

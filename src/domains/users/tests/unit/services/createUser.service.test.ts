@@ -404,4 +404,106 @@ describe("CreateUserService", () => {
       createUserRepository.storeSession.mock.invocationCallOrder[0],
     );
   });
+
+  it("uses an externally supplied transaction without creating, committing, or rolling it back", async () => {
+    const input = buildInput();
+    const user = buildUser();
+    const permissions = ["user.read"];
+    const customerRoleId = "role-customer";
+    const externalCommit = jest.fn<() => Promise<void>>();
+    externalCommit.mockResolvedValue(undefined);
+    const externalRollback = jest.fn<() => Promise<void>>();
+    externalRollback.mockResolvedValue(undefined);
+    const externalTransaction = {
+      commit: externalCommit,
+      rollback: externalRollback,
+    } as unknown as Transaction;
+
+    userRepository.findByKeycloakSubject.mockResolvedValue(null);
+    createUserRepository.refCodeExists.mockResolvedValue(false);
+    createUserRepository.createUser.mockResolvedValue(user);
+    createUserRepository.findCustomerRoleId.mockResolvedValue(customerRoleId);
+    createUserRepository.createUserRole.mockResolvedValue(
+      {} as PlatformUserRoles,
+    );
+    userRepository.getUserPermissions.mockResolvedValue(permissions);
+    createUserRepository.storeSession.mockResolvedValue(undefined);
+
+    const result = await createUserService.createUser(
+      input,
+      externalTransaction,
+    );
+
+    const [generatedRefCode] = createUserRepository.refCodeExists.mock.calls[0];
+
+    expect(result.user).toBe(user);
+    expect(result.sessionId).toMatch(UUID_PATTERN);
+    expect(generatedRefCode).toMatch(REF_CODE_PATTERN);
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect(userRepository.findByKeycloakSubject).toHaveBeenCalledWith(
+      input.subject,
+      externalTransaction,
+    );
+    expect(createUserRepository.refCodeExists).toHaveBeenCalledWith(
+      generatedRefCode,
+      externalTransaction,
+    );
+    expect(createUserRepository.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keycloakSubject: input.subject,
+        email: input.email,
+      }),
+      externalTransaction,
+    );
+    expect(createUserRepository.findCustomerRoleId).toHaveBeenCalledWith(
+      externalTransaction,
+    );
+    expect(createUserRepository.createUserRole).toHaveBeenCalledWith(
+      user.id,
+      customerRoleId,
+      externalTransaction,
+    );
+    expect(userRepository.getUserPermissions).toHaveBeenCalledWith(
+      user.id,
+      externalTransaction,
+    );
+    expect(createUserRepository.storeSession).toHaveBeenCalledTimes(1);
+    expect(externalCommit).not.toHaveBeenCalled();
+    expect(externalRollback).not.toHaveBeenCalled();
+    expect(commitMock).not.toHaveBeenCalled();
+    expect(rollbackMock).not.toHaveBeenCalled();
+  });
+
+  it("propagates an external transaction failure without rolling the transaction back", async () => {
+    const input = buildInput();
+    const databaseError = new Error("write failed");
+    const externalCommit = jest.fn<() => Promise<void>>();
+    const externalRollback = jest.fn<() => Promise<void>>();
+    const externalTransaction = {
+      commit: externalCommit,
+      rollback: externalRollback,
+    } as unknown as Transaction;
+
+    userRepository.findByKeycloakSubject.mockResolvedValue(null);
+    createUserRepository.refCodeExists.mockResolvedValue(false);
+    createUserRepository.createUser.mockRejectedValue(databaseError);
+
+    const promise = createUserService.createUser(input, externalTransaction);
+
+    await expect(promise).rejects.toBe(databaseError);
+
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect(createUserRepository.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keycloakSubject: input.subject,
+        email: input.email,
+      }),
+      externalTransaction,
+    );
+    expect(externalCommit).not.toHaveBeenCalled();
+    expect(externalRollback).not.toHaveBeenCalled();
+    expect(commitMock).not.toHaveBeenCalled();
+    expect(rollbackMock).not.toHaveBeenCalled();
+    expect(createUserRepository.storeSession).not.toHaveBeenCalled();
+  });
 });

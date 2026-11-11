@@ -247,6 +247,75 @@ describe("UpdateUsersService", () => {
       expect(commitMock).toHaveBeenCalledTimes(1);
       expect(rollbackMock).not.toHaveBeenCalled();
     });
+
+    it("uses an externally supplied transaction without committing or rolling it back", async () => {
+      const updatedUser = buildUser({ displayName: "New Name" });
+      const externalCommit = jest.fn<() => Promise<void>>();
+      externalCommit.mockResolvedValue(undefined);
+      const externalRollback = jest.fn<() => Promise<void>>();
+      externalRollback.mockResolvedValue(undefined);
+      const externalTransaction = {
+        commit: externalCommit,
+        rollback: externalRollback,
+      } as unknown as Transaction;
+
+      getPermissionService.getPermission.mockResolvedValue(true);
+      getUsersService.getOneUser.mockResolvedValue(buildUser());
+      userUpdateRepository.updateUser.mockResolvedValue(updatedUser);
+
+      const result = await updateUsersService.updateUser(
+        ACTOR_USER_ID,
+        { display_name: "New Name" },
+        externalTransaction,
+      );
+
+      expect(result).toBe(updatedUser);
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUser).toHaveBeenCalledWith(
+        {
+          userId: ACTOR_USER_ID,
+          displayName: "New Name",
+          locationId: undefined,
+        },
+        externalTransaction,
+      );
+      expect(externalCommit).not.toHaveBeenCalled();
+      expect(externalRollback).not.toHaveBeenCalled();
+      expect(commitMock).not.toHaveBeenCalled();
+      expect(rollbackMock).not.toHaveBeenCalled();
+    });
+
+    it("propagates failures without rolling back an externally supplied transaction", async () => {
+      const databaseError = new Error("write failed");
+      const externalCommit = jest.fn<() => Promise<void>>();
+      const externalRollback = jest.fn<() => Promise<void>>();
+      const externalTransaction = {
+        commit: externalCommit,
+        rollback: externalRollback,
+      } as unknown as Transaction;
+
+      getPermissionService.getPermission.mockResolvedValue(true);
+      getUsersService.getOneUser.mockResolvedValue(buildUser());
+      userUpdateRepository.updateUser.mockRejectedValue(databaseError);
+
+      const promise = updateUsersService.updateUser(
+        ACTOR_USER_ID,
+        { display_name: "New Name" },
+        externalTransaction,
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(UserUpdateError);
+
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUser).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: ACTOR_USER_ID }),
+        externalTransaction,
+      );
+      expect(externalCommit).not.toHaveBeenCalled();
+      expect(externalRollback).not.toHaveBeenCalled();
+      expect(commitMock).not.toHaveBeenCalled();
+      expect(rollbackMock).not.toHaveBeenCalled();
+    });
   });
 
   describe("updateUserRole", () => {
@@ -639,6 +708,97 @@ describe("UpdateUsersService", () => {
         transaction,
       );
       expect(commitMock).toHaveBeenCalledTimes(1);
+      expect(rollbackMock).not.toHaveBeenCalled();
+    });
+
+    it("uses an externally supplied transaction without committing or rolling it back", async () => {
+      const updatedUserRole = buildUserRole();
+      const externalCommit = jest.fn<() => Promise<void>>();
+      externalCommit.mockResolvedValue(undefined);
+      const externalRollback = jest.fn<() => Promise<void>>();
+      externalRollback.mockResolvedValue(undefined);
+      const externalTransaction = {
+        commit: externalCommit,
+        rollback: externalRollback,
+      } as unknown as Transaction;
+
+      getPermissionService.getPermission.mockResolvedValue(true);
+      getPermissionService.checkRoleHierarchy.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId
+        .mockResolvedValueOnce(ACTOR_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getRoleId
+        .mockResolvedValueOnce(NEW_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getUserRole.mockResolvedValue(
+        USER_ROLE_ASSIGNMENT_ID,
+      );
+      userUpdateRepository.updateUserRole.mockResolvedValue(
+        updatedUserRole,
+      );
+
+      const result = await updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "moderator",
+        externalTransaction,
+      );
+
+      expect(result).toBe(updatedUserRole);
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).toHaveBeenCalledWith(
+        USER_ROLE_ASSIGNMENT_ID,
+        NEW_ROLE_ID,
+        externalTransaction,
+      );
+      expect(externalCommit).not.toHaveBeenCalled();
+      expect(externalRollback).not.toHaveBeenCalled();
+      expect(commitMock).not.toHaveBeenCalled();
+      expect(rollbackMock).not.toHaveBeenCalled();
+    });
+
+    it("propagates failures without rolling back an externally supplied transaction", async () => {
+      const databaseError = new Error("write failed");
+      const externalCommit = jest.fn<() => Promise<void>>();
+      const externalRollback = jest.fn<() => Promise<void>>();
+      const externalTransaction = {
+        commit: externalCommit,
+        rollback: externalRollback,
+      } as unknown as Transaction;
+
+      getPermissionService.getPermission.mockResolvedValue(true);
+      getPermissionService.checkRoleHierarchy.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId
+        .mockResolvedValueOnce(ACTOR_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getRoleId
+        .mockResolvedValueOnce(NEW_ROLE_ID)
+        .mockResolvedValueOnce(TARGET_ROLE_ID);
+      userRepository.getUserRole.mockResolvedValue(
+        USER_ROLE_ASSIGNMENT_ID,
+      );
+      userUpdateRepository.updateUserRole.mockRejectedValue(databaseError);
+
+      const promise = updateUsersService.updateUserRole(
+        ACTOR_USER_ID,
+        TARGET_USER_ID,
+        "customer",
+        "moderator",
+        externalTransaction,
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(UserRoleUpdateError);
+
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(userUpdateRepository.updateUserRole).toHaveBeenCalledWith(
+        USER_ROLE_ASSIGNMENT_ID,
+        NEW_ROLE_ID,
+        externalTransaction,
+      );
+      expect(externalCommit).not.toHaveBeenCalled();
+      expect(externalRollback).not.toHaveBeenCalled();
+      expect(commitMock).not.toHaveBeenCalled();
       expect(rollbackMock).not.toHaveBeenCalled();
     });
   });

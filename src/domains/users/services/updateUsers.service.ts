@@ -1,3 +1,4 @@
+import type { Transaction } from "sequelize";
 import type { Sequelize } from "sequelize-typescript";
 import { ApplicationError } from "../../../cross-cutting/error_handling/application-error";
 import type { GetPermissionService } from "../../../cross-cutting/authorization/service/getPermission.service";
@@ -29,6 +30,7 @@ export class UpdateUsersService {
   async updateUser(
     userId: string,
     updateUserPayload: UpdateUser,
+    transaction?: Transaction,
   ): Promise<Users> {
     if (!userId) {
       throw new UnauthorizedError();
@@ -43,7 +45,9 @@ export class UpdateUsersService {
       throw new ForbiddenError();
     }
 
-    const transaction = await this.sequelize.transaction();
+    const ownsTransaction = !transaction;
+    const activeTransaction =
+      transaction ?? (await this.sequelize.transaction());
     let transactionCommitted = false;
 
     try {
@@ -55,20 +59,22 @@ export class UpdateUsersService {
           displayName: updateUserPayload.display_name,
           locationId: updateUserPayload.location_id,
         },
-        transaction,
+        activeTransaction,
       );
 
       if (!updatedUser) {
         throw new UserNotFoundError();
       }
 
-      await transaction.commit();
-      transactionCommitted = true;
+      if (ownsTransaction) {
+        await activeTransaction.commit();
+        transactionCommitted = true;
+      }
 
       return updatedUser;
     } catch (error) {
-      if (!transactionCommitted) {
-        await transaction.rollback();
+      if (ownsTransaction && !transactionCommitted) {
+        await activeTransaction.rollback();
       }
 
       if (error instanceof ApplicationError) {
@@ -84,6 +90,7 @@ export class UpdateUsersService {
     paramUserId: string,
     oldRoleName: string,
     newRoleName: string,
+    transaction?: Transaction,
   ): Promise<PlatformUserRoles> {
     if (!userId) {
       throw new UnauthorizedError();
@@ -152,7 +159,9 @@ export class UpdateUsersService {
       throw new ForbiddenError();
     }
 
-    const transaction = await this.sequelize.transaction();
+    const ownsTransaction = !transaction;
+    const activeTransaction =
+      transaction ?? (await this.sequelize.transaction());
     let transactionCommitted = false;
 
     try {
@@ -160,20 +169,22 @@ export class UpdateUsersService {
         await this.userUpdateRepository.updateUserRole(
           userRoleId,
           newRoleId,
-          transaction,
+          activeTransaction,
         );
 
       if (!updatedUserRole) {
         throw new UserRoleAssignmentNotFoundError();
       }
 
-      await transaction.commit();
-      transactionCommitted = true;
+      if (ownsTransaction) {
+        await activeTransaction.commit();
+        transactionCommitted = true;
+      }
 
       return updatedUserRole;
     } catch (error) {
-      if (!transactionCommitted) {
-        await transaction.rollback();
+      if (ownsTransaction && !transactionCommitted) {
+        await activeTransaction.rollback();
       }
 
       if (error instanceof ApplicationError) {

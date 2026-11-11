@@ -374,5 +374,78 @@ describe("DeleteUserService", () => {
       expect(commitMock).toHaveBeenCalledTimes(1);
       expect(rollbackMock).not.toHaveBeenCalled();
     });
+
+    it("uses an externally supplied transaction without committing or rolling it back", async () => {
+      const externalCommit = jest.fn<() => Promise<void>>();
+      externalCommit.mockResolvedValue(undefined);
+      const externalRollback = jest.fn<() => Promise<void>>();
+      externalRollback.mockResolvedValue(undefined);
+      const externalTransaction = {
+        commit: externalCommit,
+        rollback: externalRollback,
+      } as unknown as Transaction;
+
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId.mockResolvedValue(ROLE_ID);
+      deleteUserRepository.deleteUser.mockResolvedValue(true);
+      deleteUserRepository.deleteUserRole.mockResolvedValue(true);
+
+      const result = await deleteUserService.deleteUser(
+        ACTOR_USER_ID,
+        false,
+        TARGET_USER_ID,
+        externalTransaction,
+      );
+
+      expect(result).toBe(true);
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(deleteUserRepository.deleteUser).toHaveBeenCalledWith(
+        TARGET_USER_ID,
+        externalTransaction,
+      );
+      expect(deleteUserRepository.deleteUserRole).toHaveBeenCalledWith(
+        TARGET_USER_ID,
+        ROLE_ID,
+        externalTransaction,
+      );
+      expect(externalCommit).not.toHaveBeenCalled();
+      expect(externalRollback).not.toHaveBeenCalled();
+      expect(commitMock).not.toHaveBeenCalled();
+      expect(rollbackMock).not.toHaveBeenCalled();
+    });
+
+    it("propagates failures without rolling back an externally supplied transaction", async () => {
+      const databaseError = new Error("delete failed");
+      const externalCommit = jest.fn<() => Promise<void>>();
+      const externalRollback = jest.fn<() => Promise<void>>();
+      const externalTransaction = {
+        commit: externalCommit,
+        rollback: externalRollback,
+      } as unknown as Transaction;
+
+      getPermissionService.getPermission.mockResolvedValue(true);
+      userRepository.getUserPlatformRoleId.mockResolvedValue(ROLE_ID);
+      deleteUserRepository.deleteUser.mockRejectedValue(databaseError);
+
+      const promise = deleteUserService.deleteUser(
+        ACTOR_USER_ID,
+        false,
+        TARGET_USER_ID,
+        externalTransaction,
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(UserDeletionError);
+
+      expect(sequelize.transaction).not.toHaveBeenCalled();
+      expect(deleteUserRepository.deleteUser).toHaveBeenCalledWith(
+        TARGET_USER_ID,
+        externalTransaction,
+      );
+      expect(deleteUserRepository.deleteUserRole).not.toHaveBeenCalled();
+      expect(externalCommit).not.toHaveBeenCalled();
+      expect(externalRollback).not.toHaveBeenCalled();
+      expect(commitMock).not.toHaveBeenCalled();
+      expect(rollbackMock).not.toHaveBeenCalled();
+    });
   });
 });
