@@ -29,6 +29,10 @@ import { DeleteUserRepository } from "./domains/users/repositories/deleteUser.re
 import { DeleteUserService } from "./domains/users/services/deleteUser.service";
 import { DeleteUserController } from "./domains/users/controllers/deleteUser.controller";
 import { createDeleteUserRoutes } from "./domains/users/routes/deleteUser.route";
+import { CreateShopsRepository } from "./domains/shops/repositories/createShops.repository";
+import { CreateShopsService } from "./domains/shops/services/createShops.service";
+import { CreateShopsController } from "./domains/shops/controllers/createShops.controller";
+import { createShopsRoutes } from "./domains/shops/routes/createShops.route";
 
 
 declare module "express-serve-static-core" {
@@ -95,6 +99,15 @@ const deleteUserService = new DeleteUserService(
 );
 const deleteUserController = new DeleteUserController(deleteUserService);
 
+const createShopsRepository = new CreateShopsRepository();
+const createShopsService = new CreateShopsService(
+  createShopsRepository,
+  getPermissionService,
+  getUsersService,
+  sequelize,
+);
+const createShopsController = new CreateShopsController(createShopsService);
+
 app.use("/auth", createAuthRoutes(authController));
 app.use(
   "/api/v1/users",
@@ -110,6 +123,11 @@ app.use(
   "/api/v1/users",
   authenticate.authenticate,
   createDeleteUserRoutes(deleteUserController),
+);
+app.use(
+  "/api/v1/shops",
+  authenticate.authenticate,
+  createShopsRoutes(createShopsController),
 );
 
 
