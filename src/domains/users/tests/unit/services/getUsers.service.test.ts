@@ -11,6 +11,7 @@ import {
   ForbiddenError,
   UnauthorizedError,
   UserNotFoundError,
+  UserReadError,
 } from "../../../errors/user.errors";
 import { GetUsersRepository } from "../../../repositories/getUsers.repository";
 import { GetUsersService } from "../../../services/getUsers.service";
@@ -18,6 +19,7 @@ import type {
   GetAllUsersParams,
   UserWithRoleIds,
 } from "../../../types/getUsers.type";
+import type { PublicUserProfile } from "../../../types/PublicUserProfile";
 import { Transaction } from "sequelize";
 
 const ACTOR_USER_ID = "10000000-0000-4000-8000-000000000001";
@@ -57,6 +59,16 @@ function buildGetAllParams(
   };
 }
 
+function buildProfile(
+  overrides: Partial<PublicUserProfile> = {},
+): PublicUserProfile {
+  return {
+    id: TARGET_USER_ID,
+    display_name: "John Doe",
+    ...overrides,
+  };
+}
+
 describe("GetUsersService", () => {
   let getUsersService: GetUsersService;
   let mockTransaction: jest.Mocked<Transaction>;
@@ -72,6 +84,7 @@ describe("GetUsersService", () => {
     getUsersRepository = {
       getOneUser: jest.fn(),
       getAllUsers: jest.fn(),
+      getPublicProfileByIds: jest.fn(),
     } as unknown as jest.Mocked<GetUsersRepository>;
 
     getPermissionService = {
@@ -372,6 +385,87 @@ describe("GetUsersService", () => {
       expect(result).toEqual(response);
       expect(result.data).toHaveLength(0);
       expect(result.meta.total).toBe(0);
+    });
+  });
+
+  describe("getPublicProfilesByIds", () => {
+    it("calls the repository with the ids and no transaction when none is supplied", async () => {
+      const profiles = [buildProfile()];
+      getUsersRepository.getPublicProfileByIds.mockResolvedValue(profiles);
+
+      const result = await getUsersService.getPublicProfilesByIds([
+        TARGET_USER_ID,
+      ]);
+
+      expect(result).toBe(profiles);
+      expect(getUsersRepository.getPublicProfileByIds).toHaveBeenCalledTimes(1);
+      expect(getUsersRepository.getPublicProfileByIds).toHaveBeenCalledWith(
+        [TARGET_USER_ID],
+        undefined,
+      );
+    });
+
+    it("passes the provided transaction to the repository", async () => {
+      getUsersRepository.getPublicProfileByIds.mockResolvedValue([]);
+
+      await getUsersService.getPublicProfilesByIds(
+        [TARGET_USER_ID],
+        mockTransaction,
+      );
+
+      expect(getUsersRepository.getPublicProfileByIds).toHaveBeenCalledWith(
+        [TARGET_USER_ID],
+        mockTransaction,
+      );
+    });
+
+    it("returns an empty array for an empty id list without touching permissions", async () => {
+      getUsersRepository.getPublicProfileByIds.mockResolvedValue([]);
+
+      const result = await getUsersService.getPublicProfilesByIds([]);
+
+      expect(result).toEqual([]);
+      expect(getPermissionService.getPermission).not.toHaveBeenCalled();
+    });
+
+    it("returns the repository result unchanged", async () => {
+      const profiles = [
+        buildProfile(),
+        buildProfile({
+          id: "10000000-0000-4000-8000-000000000004",
+          display_name: "Jane Doe",
+        }),
+      ];
+      getUsersRepository.getPublicProfileByIds.mockResolvedValue(profiles);
+
+      const result = await getUsersService.getPublicProfilesByIds([
+        TARGET_USER_ID,
+      ]);
+
+      expect(result).toEqual(profiles);
+    });
+
+    it("wraps repository database errors in UserReadError and preserves the cause", async () => {
+      const databaseError = new Error("select failed");
+      getUsersRepository.getPublicProfileByIds.mockRejectedValue(databaseError);
+
+      const promise = getUsersService.getPublicProfilesByIds([TARGET_USER_ID]);
+
+      await expect(promise).rejects.toBeInstanceOf(UserReadError);
+      await expect(promise).rejects.toMatchObject({
+        cause: databaseError,
+      });
+    });
+
+    it("does not double-wrap existing application errors", async () => {
+      const applicationError = new UserNotFoundError();
+      getUsersRepository.getPublicProfileByIds.mockRejectedValue(
+        applicationError,
+      );
+
+      const promise = getUsersService.getPublicProfilesByIds([TARGET_USER_ID]);
+
+      await expect(promise).rejects.toBe(applicationError);
     });
   });
 });

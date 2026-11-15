@@ -10,6 +10,7 @@ import type {
   GetAllUsersParams,
   UserWithRoleIds,
 } from "../types/getUsers.type";
+import type { PublicUserProfile } from "../types/PublicUserProfile";
 
 export class GetUsersRepository {
   constructor(private readonly sequelize: Sequelize) {}
@@ -85,6 +86,26 @@ export class GetUsersRepository {
         total: count,
       },
     };
+  }
+
+  async getPublicProfileByIds(
+    userIds: string[],
+    transaction?: Transaction,
+  ): Promise<PublicUserProfile[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+
+    const users = await Users.findAll({
+      where: { id: { [Op.in]: userIds } },
+      attributes: ["id", "displayName"],
+      transaction,
+    });
+
+    return users.map((user) => ({
+      id: user.id,
+      display_name: user.displayName,
+    }));
   }
 
   private withRoleIds(user: Users): UserWithRoleIds {

@@ -7,6 +7,7 @@ import {
   afterEach,
 } from "@jest/globals";
 import type { Sequelize } from "sequelize-typescript";
+import { Op } from "sequelize";
 import {
   PlatformUserRoles,
   Users,
@@ -115,5 +116,68 @@ describe("GetUsersRepository", () => {
         ],
       }),
     );
+  });
+
+  it("maps public profiles to id and display_name using a single Op.in query", async () => {
+    const findAllMock = jest
+      .spyOn(Users, "findAll")
+      .mockResolvedValue([buildUser()] as never);
+
+    const result = await getUsersRepository.getPublicProfileByIds([USER_ID]);
+
+    expect(result).toEqual([{ id: USER_ID, display_name: "John Doe" }]);
+    expect(findAllMock).toHaveBeenCalledTimes(1);
+    expect(findAllMock).toHaveBeenCalledWith({
+      where: { id: { [Op.in]: [USER_ID] } },
+      attributes: ["id", "displayName"],
+      transaction: undefined,
+    });
+  });
+
+  it("filters with all supplied ids in a single batch query", async () => {
+    const otherUserId = "10000000-0000-4000-8000-000000000003";
+    const findAllMock = jest
+      .spyOn(Users, "findAll")
+      .mockResolvedValue([] as never);
+
+    await getUsersRepository.getPublicProfileByIds([USER_ID, otherUserId]);
+
+    expect(findAllMock).toHaveBeenCalledTimes(1);
+    expect(findAllMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { [Op.in]: [USER_ID, otherUserId] } },
+      }),
+    );
+  });
+
+  it("returns an empty array without querying the database for an empty id array", async () => {
+    const findAllMock = jest.spyOn(Users, "findAll");
+
+    const result = await getUsersRepository.getPublicProfileByIds([]);
+
+    expect(result).toEqual([]);
+    expect(findAllMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the provided transaction", async () => {
+    const transaction = { id: "transaction" } as never;
+    const findAllMock = jest
+      .spyOn(Users, "findAll")
+      .mockResolvedValue([] as never);
+
+    await getUsersRepository.getPublicProfileByIds([USER_ID], transaction);
+
+    expect(findAllMock).toHaveBeenCalledWith(
+      expect.objectContaining({ transaction }),
+    );
+  });
+
+  it("propagates database/model errors", async () => {
+    const databaseError = new Error("select failed");
+    jest.spyOn(Users, "findAll").mockRejectedValue(databaseError as never);
+
+    const promise = getUsersRepository.getPublicProfileByIds([USER_ID]);
+
+    await expect(promise).rejects.toBe(databaseError);
   });
 });

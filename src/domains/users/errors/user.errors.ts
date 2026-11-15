@@ -121,3 +121,13 @@ export class UserRoleDeletionError extends ApplicationError {
     });
   }
 }
+
+export class UserReadError extends ApplicationError {
+  constructor(cause?: unknown) {
+    super("Unable to retrieve users.", {
+      statusCode: 500,
+      code: "USER_READ_FAILED",
+      cause,
+    });
+  }
+}

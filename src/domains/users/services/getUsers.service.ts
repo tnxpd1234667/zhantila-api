@@ -1,16 +1,19 @@
 import { Transaction } from "sequelize";
 import type { GetPermissionService } from "../../../cross-cutting/authorization/service/getPermission.service";
+import { ApplicationError } from "../../../cross-cutting/error_handling/application-error";
 import type { PaginationResponse } from "../../../shared/types/pagination";
 import {
   ForbiddenError,
   UnauthorizedError,
   UserNotFoundError,
+  UserReadError,
 } from "../errors/user.errors";
 import type { GetUsersRepository } from "../repositories/getUsers.repository";
 import type {
   GetAllUsersParams,
   UserWithRoleIds,
 } from "../types/getUsers.type";
+import type { PublicUserProfile } from "../types/PublicUserProfile";
 
 export class GetUsersService {
   constructor(
@@ -72,5 +75,23 @@ export class GetUsersService {
     }
 
     return this.getUsersRepository.getAllUsers(params, transaction);
+  }
+
+  async getPublicProfilesByIds(
+    userIds: string[],
+    transaction?: Transaction,
+  ): Promise<PublicUserProfile[]> {
+    try {
+      return await this.getUsersRepository.getPublicProfileByIds(
+        userIds,
+        transaction,
+      );
+    } catch (error) {
+      if (error instanceof ApplicationError) {
+        throw error;
+      }
+
+      throw new UserReadError(error);
+    }
   }
 }
