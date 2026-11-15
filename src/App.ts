@@ -33,6 +33,30 @@ import { CreateShopsRepository } from "./domains/shops/repositories/createShops.
 import { CreateShopsService } from "./domains/shops/services/createShops.service";
 import { CreateShopsController } from "./domains/shops/controllers/createShops.controller";
 import { createShopsRoutes } from "./domains/shops/routes/createShops.route";
+import { GetShopsRepository } from "./domains/shops/repositories/getShops.repository";
+import { GetShopsService } from "./domains/shops/services/getShops.service";
+import { GetShopsController } from "./domains/shops/controllers/getShops.controller";
+import { createGetShopsRoutes } from "./domains/shops/routes/getShops.route";
+import { UpdateShopsRepository } from "./domains/shops/repositories/updateShops.repository";
+import { UpdateShopsService } from "./domains/shops/services/updateShops.service";
+import { UpdateShopsController } from "./domains/shops/controllers/updateShop.controller";
+import { createUpdateShopsRoutes } from "./domains/shops/routes/updateShops.route";
+import { DeleteShopsRepository } from "./domains/shops/repositories/deleteShops.repository";
+import { DeleteShopsService } from "./domains/shops/services/deleteShops.service";
+import { DeleteShopsController } from "./domains/shops/controllers/deleteShops.controller";
+import { createDeleteShopsRoutes } from "./domains/shops/routes/deleteShops.route";
+import { FollowShopsRepository } from "./domains/shops/shop-follows/repositories/followShops.repository";
+import { FollowShopsService } from "./domains/shops/shop-follows/services/followShops.service";
+import { FollowShopsController } from "./domains/shops/shop-follows/controllers/followShops.controller";
+import { createFollowShopRoutes } from "./domains/shops/shop-follows/routers/followShop.router";
+import { GetShopFollowsRepository } from "./domains/shops/shop-follows/repositories/getShopFollows.repository";
+import { GetShopFollowingsService } from "./domains/shops/shop-follows/services/getShopFollowings.service";
+import { GetShopFollowsController } from "./domains/shops/shop-follows/controllers/getShopFollows.controller";
+import { createGetShopFollowsRoutes } from "./domains/shops/shop-follows/routers/getShopFollows.router";
+import { DeleteShopFollowsRepository } from "./domains/shops/shop-follows/repositories/deleteShopFollows.repository";
+import { DeleteShopFollowsService } from "./domains/shops/shop-follows/services/deleteShopFollows.service";
+import { DeleteShopFollowsController } from "./domains/shops/shop-follows/controllers/deleteShopFollows.controller";
+import { createDeleteShopFollowsRoutes } from "./domains/shops/shop-follows/routers/deleteShopFollows.router";
 
 
 declare module "express-serve-static-core" {
@@ -108,6 +132,61 @@ const createShopsService = new CreateShopsService(
 );
 const createShopsController = new CreateShopsController(createShopsService);
 
+const getShopsRepository = new GetShopsRepository();
+const getShopsService = new GetShopsService(
+  getShopsRepository,
+  getPermissionService,
+  getUsersService,
+);
+const getShopsController = new GetShopsController(getShopsService);
+
+const updateShopsRepository = new UpdateShopsRepository();
+const updateShopsService = new UpdateShopsService(
+  getPermissionService,
+  getShopsService,
+  updateShopsRepository,
+  sequelize,
+);
+const updateShopsController = new UpdateShopsController(updateShopsService);
+
+const deleteShopsRepository = new DeleteShopsRepository();
+const deleteShopsService = new DeleteShopsService(
+  getPermissionService,
+  getShopsService,
+  deleteShopsRepository,
+  sequelize,
+);
+const deleteShopsController = new DeleteShopsController(deleteShopsService);
+
+const followShopsRepository = new FollowShopsRepository();
+const followShopsService = new FollowShopsService(
+  followShopsRepository,
+  sequelize,
+);
+const followShopsController = new FollowShopsController(followShopsService);
+
+const getShopFollowsRepository = new GetShopFollowsRepository();
+const getShopFollowingsService = new GetShopFollowingsService(
+  getShopsService,
+  getUsersService,
+  getPermissionService,
+  getShopFollowsRepository,
+);
+const getShopFollowsController = new GetShopFollowsController(
+  getShopFollowingsService,
+);
+
+const deleteShopFollowsRepository = new DeleteShopFollowsRepository();
+const deleteShopFollowsService = new DeleteShopFollowsService(
+  getPermissionService,
+  getShopFollowingsService,
+  deleteShopFollowsRepository,
+  sequelize,
+);
+const deleteShopFollowsController = new DeleteShopFollowsController(
+  deleteShopFollowsService,
+);
+
 app.use("/auth", createAuthRoutes(authController));
 app.use(
   "/api/v1/users",
@@ -126,8 +205,38 @@ app.use(
 );
 app.use(
   "/api/v1/shops",
+  createGetShopsRoutes(getShopsController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/shops",
   authenticate.authenticate,
   createShopsRoutes(createShopsController),
+);
+app.use(
+  "/api/v1/shops",
+  createUpdateShopsRoutes(updateShopsController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/shops",
+  createDeleteShopsRoutes(deleteShopsController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/shops/follows",
+  createFollowShopRoutes(followShopsController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/shops/follows",
+  createGetShopFollowsRoutes(
+    getShopFollowsController,
+    authenticate.authenticate,
+  ),
+);
+app.use(
+  "/api/v1/shops/follows",
+  createDeleteShopFollowsRoutes(
+    deleteShopFollowsController,
+    authenticate.authenticate,
+  ),
 );
 
 
