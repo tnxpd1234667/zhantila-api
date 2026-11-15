@@ -17,8 +17,11 @@ const USER_PERMISSIONS = [
 
 const SHOP_PERMISSIONS = [
   'shop.create',
+  'shop.read_self',
+  'shop.read_one',
   'shop.update_self',
   'shop.status_change',
+  'shop.delete_self',
 ];
 
 const CATEGORY_PERMISSIONS = [
@@ -172,7 +175,10 @@ const CUSTOMER_PERMISSIONS = [
   'user.read_self',
   'user.update_self',
   'user.delete_self',
+  'shop.read_self',
+  'shop.read_one',
   'shop.update_self',
+  'shop.delete_self',
   'category.create',
   'category.read_one_self_shop',
   'category.read_all_self_shop',
@@ -307,9 +313,9 @@ const ROLE_PERMISSIONS = {
 const permissionSet = new Set(PERMISSIONS);
 const assignedPermissions = new Set(Object.values(ROLE_PERMISSIONS).flat());
 
-if (PERMISSIONS.length !== 107) {
+if (PERMISSIONS.length !== 110) {
   throw new Error(
-    `Expected 107 unique platform permissions, found ${PERMISSIONS.length}`
+    `Expected 110 unique platform permissions, found ${PERMISSIONS.length}`
   );
 }
 
