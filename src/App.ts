@@ -57,6 +57,35 @@ import { DeleteShopFollowsRepository } from "./domains/shops/shop-follows/reposi
 import { DeleteShopFollowsService } from "./domains/shops/shop-follows/services/deleteShopFollows.service";
 import { DeleteShopFollowsController } from "./domains/shops/shop-follows/controllers/deleteShopFollows.controller";
 import { createDeleteShopFollowsRoutes } from "./domains/shops/shop-follows/routers/deleteShopFollows.router";
+import { GetLocationsRepository } from "./domains/locations/repositories/getLocations.repository";
+import { GetLocationsService } from "./domains/locations/services/getLocations.service";
+import { GetLocationsController } from "./domains/locations/controllers/getLocations.controller";
+import { createGetLocationsRoutes } from "./domains/locations/routes/getLocations.route";
+import { CreateLocationsRepository } from "./domains/locations/repositories/createLocations.repository";
+import { CreateLocationsService } from "./domains/locations/services/createLocations.service";
+import { CreateLocationsController } from "./domains/locations/controllers/createLocations.controller";
+import { createCreateLocationsRoutes } from "./domains/locations/routes/createLocations.route";
+import { UpdateLocationsRepository } from "./domains/locations/repositories/updateLocations.repository";
+import { UpdateLocationsService } from "./domains/locations/services/updateLocations.service";
+import { UpdateLocationsController } from "./domains/locations/controllers/updateLocations.controller";
+import { createUpdateLocationsRoutes } from "./domains/locations/routes/updateLocations.route";
+import { DeleteLocationsRepository } from "./domains/locations/repositories/deleteLocations.repository";
+import { DeleteLocationsService } from "./domains/locations/services/deleteLocations.service";
+import { DeleteLocationsController } from "./domains/locations/controllers/deleteLocations.controller";
+import { createDeleteLocationsRoutes } from "./domains/locations/routes/deleteLocations.route";
+import { CreateLocationRequestsRepository } from "./domains/location-requests/repositories/createLocationRequests.repository";
+import { DeleteLocationRequestsRepository } from "./domains/location-requests/repositories/deleteLocationRequests.repository";
+import { GetLocationRequestsRepository } from "./domains/location-requests/repositories/getLocationRequests.repository";
+import { UpdateLocationRequestsRepository } from "./domains/location-requests/repositories/updateLocationRequests.repository";
+import { CreateLocationRequestsService } from "./domains/location-requests/services/createLocationRequests.service";
+import { DeleteLocationRequestsService } from "./domains/location-requests/services/deleteLocationRequests.service";
+import { GetLocationRequestsService } from "./domains/location-requests/services/getLocationRequests.service";
+import { UpdateLocationRequestsService } from "./domains/location-requests/services/updateLocationRequests.service";
+import { CreateLocationRequestsController } from "./domains/location-requests/controllers/createLocationRequests.controller";
+import { DeleteLocationRequestsController } from "./domains/location-requests/controllers/deleteLocationRequests.controller";
+import { GetLocationRequestsController } from "./domains/location-requests/controllers/getLocationRequests.controller";
+import { UpdateLocationRequestsController } from "./domains/location-requests/controllers/updateLocationRequests.controller";
+import { createLocationRequestsRoutes } from "./domains/location-requests/routes";
 
 
 declare module "express-serve-static-core" {
@@ -187,6 +216,86 @@ const deleteShopFollowsController = new DeleteShopFollowsController(
   deleteShopFollowsService,
 );
 
+const getLocationsRepository = new GetLocationsRepository(sequelize);
+const getLocationsService = new GetLocationsService(getLocationsRepository);
+const getLocationsController = new GetLocationsController(getLocationsService);
+
+const createLocationsRepository = new CreateLocationsRepository();
+const createLocationsService = new CreateLocationsService(
+  getPermissionService,
+  getLocationsService,
+  createLocationsRepository,
+  sequelize,
+);
+const createLocationsController = new CreateLocationsController(
+  createLocationsService,
+);
+
+const updateLocationsRepository = new UpdateLocationsRepository();
+const updateLocationsService = new UpdateLocationsService(
+  getPermissionService,
+  getLocationsService,
+  updateLocationsRepository,
+  sequelize,
+);
+const updateLocationsController = new UpdateLocationsController(
+  updateLocationsService,
+);
+
+const deleteLocationsRepository = new DeleteLocationsRepository();
+const deleteLocationsService = new DeleteLocationsService(
+  getPermissionService,
+  deleteLocationsRepository,
+  sequelize,
+);
+const deleteLocationsController = new DeleteLocationsController(
+  deleteLocationsService,
+);
+
+const createLocationRequestsRepository =
+  new CreateLocationRequestsRepository();
+const deleteLocationRequestsRepository =
+  new DeleteLocationRequestsRepository();
+const getLocationRequestsRepository = new GetLocationRequestsRepository();
+const updateLocationRequestsRepository =
+  new UpdateLocationRequestsRepository();
+
+const createLocationRequestsService = new CreateLocationRequestsService(
+  getPermissionService,
+  getLocationsService,
+  createLocationRequestsRepository,
+  sequelize,
+);
+const getLocationRequestsService = new GetLocationRequestsService(
+  getPermissionService,
+  getLocationsService,
+  getUsersService,
+  getLocationRequestsRepository,
+);
+const updateLocationRequestsService = new UpdateLocationRequestsService(
+  getPermissionService,
+  getLocationsService,
+  getLocationRequestsRepository,
+  updateLocationRequestsRepository,
+  sequelize,
+);
+const deleteLocationRequestsService = new DeleteLocationRequestsService(
+  getPermissionService,
+  getLocationRequestsService,
+  deleteLocationRequestsRepository,
+  sequelize,
+);
+
+const createLocationRequestsController =
+  new CreateLocationRequestsController(createLocationRequestsService);
+const getLocationRequestsController = new GetLocationRequestsController(
+  getLocationRequestsService,
+);
+const updateLocationRequestsController =
+  new UpdateLocationRequestsController(updateLocationRequestsService);
+const deleteLocationRequestsController =
+  new DeleteLocationRequestsController(deleteLocationRequestsService);
+
 app.use("/auth", createAuthRoutes(authController));
 app.use(
   "/api/v1/users",
@@ -235,6 +344,39 @@ app.use(
   "/api/v1/shops/follows",
   createDeleteShopFollowsRoutes(
     deleteShopFollowsController,
+    authenticate.authenticate,
+  ),
+);
+app.use(
+  "/api/v1/locations",
+  createGetLocationsRoutes(getLocationsController),
+);
+app.use(
+  "/api/v1/locations",
+  authenticate.authenticate,
+  createCreateLocationsRoutes(createLocationsController),
+);
+app.use(
+  "/api/v1/locations",
+  createUpdateLocationsRoutes(
+    updateLocationsController,
+    authenticate.authenticate,
+  ),
+);
+app.use(
+  "/api/v1/locations",
+  createDeleteLocationsRoutes(
+    deleteLocationsController,
+    authenticate.authenticate,
+  ),
+);
+app.use(
+  "/api/v1/location-requests",
+  createLocationRequestsRoutes(
+    createLocationRequestsController,
+    getLocationRequestsController,
+    updateLocationRequestsController,
+    deleteLocationRequestsController,
     authenticate.authenticate,
   ),
 );
