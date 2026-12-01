@@ -3,6 +3,7 @@ import {
   AllowNull,
   BelongsTo,
   Column,
+  CreatedAt,
   DataType,
   Default,
   ForeignKey,
@@ -10,6 +11,7 @@ import {
   Model,
   PrimaryKey,
   Table,
+  UpdatedAt,
 } from "sequelize-typescript";
 import { LocationRequests } from "./LocationRequests";
 import { ShopLocations } from "./ShopLocations";
@@ -25,17 +27,19 @@ export interface LocationsAttributes {
   countryCode: string;
   latitude: string | null;
   longitude: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface LocationsCreationAttributes
   extends Optional<
     LocationsAttributes,
-    "id" | "parentLocationId" | "latitude" | "longitude"
+    "id" | "parentLocationId" | "latitude" | "longitude" | "createdAt" | "updatedAt"
   > {}
 
 @Table({
   tableName: "locations",
-  timestamps: false,
+  timestamps: true,
   underscored: true,
 })
 export class Locations
@@ -72,6 +76,14 @@ export class Locations
   @Column({ type: DataType.DECIMAL(9, 6), field: "longitude" })
   declare longitude: string | null;
 
+  @CreatedAt
+  @Column({ field: "created_at" })
+  declare createdAt: Date;
+
+  @UpdatedAt
+  @Column({ field: "updated_at" })
+  declare updatedAt: Date;
+
   @BelongsTo(() => Locations, {
     foreignKey: "parentLocationId",
     as: "parentLocation",
@@ -80,9 +92,9 @@ export class Locations
 
   @HasMany(() => Locations, {
     foreignKey: "parentLocationId",
-    as: "children",
+    as: "childLocations",
   })
-  declare children?: Locations[];
+  declare childLocations?: Locations[];
 
   @HasMany(() => Users, {
     foreignKey: "locationId",

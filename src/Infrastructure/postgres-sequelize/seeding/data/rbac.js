@@ -24,6 +24,23 @@ const SHOP_PERMISSIONS = [
   'shop.delete_self',
 ];
 
+const LOCATION_PERMISSIONS = [
+  'location.create',
+  'location.update',
+  'location.delete',
+];
+
+const LOCATION_REQUEST_PERMISSIONS = [
+  'location_request.create',
+  'location_request.read_one',
+  'location_request.read_all',
+  'location_request.read_self',
+  'location_request.update_self',
+  'location_request.update',
+  'location_request.delete_self',
+  'location_request.delete',
+];
+
 const CATEGORY_PERMISSIONS = [
   'category.create',
   'category.make_public',
@@ -157,6 +174,8 @@ const uniq = (values) => [...new Set(values)];
 const PERMISSIONS = uniq([
   ...USER_PERMISSIONS,
   ...SHOP_PERMISSIONS,
+  ...LOCATION_PERMISSIONS,
+  ...LOCATION_REQUEST_PERMISSIONS,
   ...CATEGORY_PERMISSIONS,
   ...LISTING_PERMISSIONS,
   ...LISTING_COMMENT_PERMISSIONS,
@@ -179,6 +198,10 @@ const CUSTOMER_PERMISSIONS = [
   'shop.read_one',
   'shop.update_self',
   'shop.delete_self',
+  'location_request.create',
+  'location_request.read_self',
+  'location_request.update_self',
+  'location_request.delete_self',
   'category.create',
   'category.read_one_self_shop',
   'category.read_all_self_shop',
@@ -263,6 +286,11 @@ const MODERATOR_ONLY_PERMISSIONS = [
 
 const ADMIN_ONLY_PERMISSIONS = [
   'shop.create',
+  'location.create',
+  'location.update',
+  'location_request.read_one',
+  'location_request.read_all',
+  'location_request.update',
   'user.read_one',
   'user.read_all',
   'user.delete',
@@ -280,6 +308,8 @@ const ADMIN_ONLY_PERMISSIONS = [
 ];
 
 const SUPERADMIN_ONLY_PERMISSIONS = [
+  'location.delete',
+  'location_request.delete',
   'user.role_change_admin',
   'user.role_change_superadmin',
   'setting.read_one',
@@ -313,9 +343,20 @@ const ROLE_PERMISSIONS = {
 const permissionSet = new Set(PERMISSIONS);
 const assignedPermissions = new Set(Object.values(ROLE_PERMISSIONS).flat());
 
-if (PERMISSIONS.length !== 110) {
+if (PERMISSIONS.length !== 121) {
   throw new Error(
-    `Expected 110 unique platform permissions, found ${PERMISSIONS.length}`
+    `Expected 121 unique platform permissions, found ${PERMISSIONS.length}`
+  );
+}
+
+const totalRolePermissionLinks = Object.values(ROLE_PERMISSIONS).reduce(
+  (total, permissions) => total + permissions.length,
+  0
+);
+
+if (totalRolePermissionLinks !== 385) {
+  throw new Error(
+    `Expected 385 role permission links, found ${totalRolePermissionLinks}`
   );
 }
 
