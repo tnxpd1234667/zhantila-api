@@ -1,7 +1,11 @@
 import express from "express";
 import "reflect-metadata";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import cookieParser from "cookie-parser";
+import swaggerUi from "swagger-ui-express";
 import httpLogger from "./cross-cutting/logging/application-logging/http-logger";
+import logger from "./cross-cutting/logging/application-logging/logger";
 import { errorHandler } from "./cross-cutting/error_handling/error-handler";
 import { AuthRepository } from "./domains/users/repositories/auth.repository";
 import { CreateUserRepository } from "./domains/users/repositories/createUser.repository";
@@ -402,6 +406,25 @@ app.get("/api/v1/public/auth/test", authenticate.authenticate, (req, res) => {
     data: req.user ? req.user : null
   })
 });
+
+const openApiDocumentPath = path.resolve(__dirname, "../docs/openapi3.x.json");
+
+try {
+  const openApiDocument: unknown = JSON.parse(
+    readFileSync(openApiDocumentPath, "utf8"),
+  );
+
+  if (typeof openApiDocument !== "object" || openApiDocument === null) {
+    throw new Error("The OpenAPI document must be a JSON object.");
+  }
+
+  app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+} catch (error) {
+  logger.warn(
+    { err: error, path: openApiDocumentPath },
+    "OpenAPI document is unavailable; /api-docs is disabled.",
+  );
+}
 
 app.use(errorHandler);
 

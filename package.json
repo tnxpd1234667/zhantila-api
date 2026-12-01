@@ -8,6 +8,7 @@
     "test:watch": "jest --watch",
     "dev": "ts-node-dev --respawn --transpile-only src/Server.ts",
     "build": "tsc",
+    "openapi:generate": "ts-node src/Infrastructure/openapi/Generate.ts",
     "start": "node dist/Server.js",
     "db:migrate": "sequelize-cli db:migrate",
     "db:migrate:undo": "sequelize-cli db:migrate:undo",
