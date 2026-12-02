@@ -13,6 +13,8 @@ import {
   Table,
   UpdatedAt,
 } from "sequelize-typescript";
+import { Categories } from "./Categories";
+import { Listings } from "./Listings";
 import { ShopFollows } from "./ShopFollows";
 import { ShopLocations } from "./ShopLocations";
 import { Users } from "./Users";
@@ -100,4 +102,16 @@ export class Shops
     as: "locations",
   })
   declare locations?: ShopLocations[];
+
+  @HasMany(() => Categories, {
+    foreignKey: "shopId",
+    as: "categories",
+  })
+  declare categories?: Categories[];
+
+  @HasMany(() => Listings, {
+    foreignKey: "shopId",
+    as: "listings",
+  })
+  declare listings?: Listings[];
 }

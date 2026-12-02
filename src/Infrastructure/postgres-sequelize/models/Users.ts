@@ -15,6 +15,14 @@ import {
   UpdatedAt,
 } from "sequelize-typescript";
 import { AuditLogs } from "./AuditLogs";
+import { Categories } from "./Categories";
+import { ListingCommentLikes } from "./ListingCommentLikes";
+import { ListingComments } from "./ListingComments";
+import { ListingLikes } from "./ListingLikes";
+import { ListingReviews } from "./ListingReviews";
+import { ListingShares } from "./ListingShares";
+import { ListingViews } from "./ListingViews";
+import { ListingWishlists } from "./ListingWishlists";
 import { LocationRequests } from "./LocationRequests";
 import { Locations } from "./Locations";
 import { PlatformSettings } from "./PlatformSettings";
@@ -136,4 +144,52 @@ export class Users
     as: "auditLogs",
   })
   declare auditLogs?: AuditLogs[];
+
+  @HasMany(() => Categories, {
+    foreignKey: "createdBy",
+    as: "createdCategories",
+  })
+  declare createdCategories?: Categories[];
+
+  @HasMany(() => ListingViews, {
+    foreignKey: "userId",
+    as: "listingViews",
+  })
+  declare listingViews?: ListingViews[];
+
+  @HasMany(() => ListingComments, {
+    foreignKey: "userId",
+    as: "listingComments",
+  })
+  declare listingComments?: ListingComments[];
+
+  @HasMany(() => ListingLikes, {
+    foreignKey: "userId",
+    as: "listingLikes",
+  })
+  declare listingLikes?: ListingLikes[];
+
+  @HasMany(() => ListingWishlists, {
+    foreignKey: "userId",
+    as: "listingWishlists",
+  })
+  declare listingWishlists?: ListingWishlists[];
+
+  @HasMany(() => ListingCommentLikes, {
+    foreignKey: "userId",
+    as: "listingCommentLikes",
+  })
+  declare listingCommentLikes?: ListingCommentLikes[];
+
+  @HasMany(() => ListingReviews, {
+    foreignKey: "userId",
+    as: "listingReviews",
+  })
+  declare listingReviews?: ListingReviews[];
+
+  @HasMany(() => ListingShares, {
+    foreignKey: "userId",
+    as: "listingShares",
+  })
+  declare listingShares?: ListingShares[];
 }

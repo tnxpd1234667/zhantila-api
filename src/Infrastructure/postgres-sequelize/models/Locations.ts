@@ -13,6 +13,7 @@ import {
   Table,
   UpdatedAt,
 } from "sequelize-typescript";
+import { ListingLocations } from "./ListingLocations";
 import { LocationRequests } from "./LocationRequests";
 import { ShopLocations } from "./ShopLocations";
 import { Users } from "./Users";
@@ -113,4 +114,10 @@ export class Locations
     as: "shopLocations",
   })
   declare shopLocations?: ShopLocations[];
+
+  @HasMany(() => ListingLocations, {
+    foreignKey: "locationId",
+    as: "listingLocations",
+  })
+  declare listingLocations?: ListingLocations[];
 }
