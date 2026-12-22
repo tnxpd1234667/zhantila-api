@@ -51,6 +51,11 @@ const renameListingImagesColumnMigration = require("../../migrations/20261202020
   down: (queryInterface: unknown, sequelize: unknown) => Promise<void>;
 };
 
+const categoriesConstraintMigration = require("../../migrations/20261202030000-update-categories-public-shop-check") as {
+  up: (queryInterface: unknown, sequelize: unknown) => Promise<void>;
+  down: (queryInterface: unknown, sequelize: unknown) => Promise<void>;
+};
+
 const listingTables = [
   "categories",
   "listings",
@@ -222,8 +227,8 @@ describeDatabase("Listings database", () => {
         ]),
       );
 
-      expect(constraints.get("categories_public_shop_check")).toContain(
-        "is_public",
+      expect(constraints.get("categories_public_shop_check")).toMatch(
+        /shop_id IS NULL.*is_public = false/i,
       );
       expect(constraints.get("listings_type_check")).toContain("product");
       expect(constraints.get("listings_status_check")).toContain("suspended");
@@ -377,6 +382,10 @@ describeDatabase("Listings database", () => {
           queryInterface,
           SequelizeLibrary,
         );
+        await categoriesConstraintMigration.up(
+          queryInterface,
+          SequelizeLibrary,
+        );
       }
 
       for (const table of listingTables) {
@@ -522,6 +531,46 @@ describeDatabase("Listings database", () => {
       expect(owner.id).toBeDefined();
     });
 
+    it("enforces the category public/shop visibility constraint", async () => {
+      const { owner, shop } = await createBase();
+
+      await expect(
+        Categories.create({
+          name: "Public Global",
+          isPublic: true,
+          shopId: null,
+          createdBy: owner.id,
+        }),
+      ).resolves.toBeDefined();
+
+      await expect(
+        Categories.create({
+          name: "Private Global",
+          isPublic: false,
+          shopId: null,
+          createdBy: owner.id,
+        }),
+      ).resolves.toBeDefined();
+
+      await expect(
+        Categories.create({
+          name: "Private Shop",
+          isPublic: false,
+          shopId: shop.id,
+          createdBy: owner.id,
+        }),
+      ).resolves.toBeDefined();
+
+      await expect(
+        Categories.create({
+          name: "Public Shop",
+          isPublic: true,
+          shopId: shop.id,
+          createdBy: owner.id,
+        }),
+      ).rejects.toThrow();
+    });
+
     it("supports product, service, and skill subtype relationships", async () => {
       const { owner, shop, category, listing } = await createBase();
 
@@ -653,13 +702,6 @@ describeDatabase("Listings database", () => {
           name: "Invalid Public",
           isPublic: true,
           shopId: shop.id,
-        }),
-      ).rejects.toThrow();
-
-      await expect(
-        Categories.create({
-          name: "Invalid Private",
-          isPublic: false,
         }),
       ).rejects.toThrow();
 
