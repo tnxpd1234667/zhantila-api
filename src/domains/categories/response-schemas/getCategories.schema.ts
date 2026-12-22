@@ -1,12 +1,12 @@
 import type { PaginationMeta } from "../../../shared/types/pagination";
 
 export interface CategoryShopSummary {
-  id: number;
+  id: string;
   display_name: string;
 }
 
 export interface CategoryWithShop {
-  id: number;
+  id: string;
   name: string;
   is_public: boolean;
   shop: CategoryShopSummary | null;

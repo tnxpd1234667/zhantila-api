@@ -10,7 +10,7 @@ const booleanQuerySchema = z.preprocess((value) => {
 }, z.boolean().default(false));
 
 export const getOneCategorySchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: z.uuid(),
 });
 
 export const getAllCategoriesSchema = z
@@ -21,7 +21,7 @@ export const getAllCategoriesSchema = z
     sort: z.enum(["created_at"]),
     order: z.enum(["asc", "desc"]).default("desc"),
     is_public: booleanQuerySchema,
-    shop_id: z.coerce.number().int().positive().optional(),
+    shop_id: z.uuid().optional(),
   })
   .refine((data) => data.shop_id === undefined || data.is_public === false, {
     message: "is_public must be false when shop_id is provided.",

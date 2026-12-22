@@ -37,6 +37,10 @@ import { CreateShopsRepository } from "./domains/shops/repositories/createShops.
 import { CreateShopsService } from "./domains/shops/services/createShops.service";
 import { CreateShopsController } from "./domains/shops/controllers/createShops.controller";
 import { createShopsRoutes } from "./domains/shops/routes/createShops.route";
+import { CreateCategoriesRepository } from "./domains/categories/repositories/createCategories.repository";
+import { CreateCategoriesService } from "./domains/categories/services/createCategories.service";
+import { CreateCategoriesController } from "./domains/categories/controllers/createCategories.controller";
+import { createCreateCategoriesRoutes } from "./domains/categories/routes/createCategories.route";
 import { GetShopsRepository } from "./domains/shops/repositories/getShops.repository";
 import { GetShopsService } from "./domains/shops/services/getShops.service";
 import { GetShopsController } from "./domains/shops/controllers/getShops.controller";
@@ -172,6 +176,17 @@ const getShopsService = new GetShopsService(
   getUsersService,
 );
 const getShopsController = new GetShopsController(getShopsService);
+
+const createCategoriesRepository = new CreateCategoriesRepository();
+const createCategoriesService = new CreateCategoriesService(
+  getPermissionService,
+  getShopsService,
+  createCategoriesRepository,
+  sequelize,
+);
+const createCategoriesController = new CreateCategoriesController(
+  createCategoriesService,
+);
 
 const updateShopsRepository = new UpdateShopsRepository();
 const updateShopsService = new UpdateShopsService(
@@ -336,6 +351,13 @@ app.use(
 app.use(
   "/api/v1/shops/follows",
   createFollowShopRoutes(followShopsController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/categories",
+  createCreateCategoriesRoutes(
+    createCategoriesController,
+    authenticate.authenticate,
+  ),
 );
 app.use(
   "/api/v1/shops/follows",

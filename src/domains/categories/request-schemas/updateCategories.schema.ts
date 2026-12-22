@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const updateCategoryParamsSchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: z.uuid(),
 });
 
 export const updateCategorySchema = z.object({

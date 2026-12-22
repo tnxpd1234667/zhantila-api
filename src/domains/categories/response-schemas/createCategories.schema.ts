@@ -1,9 +1,9 @@
 export interface CreateCategoryData {
-  id: number;
+  id: string;
   name: string;
   is_public: boolean;
-  shop_id?: number | null;
-  created_by?: number | null;
+  shop_id?: string | null;
+  created_by?: string | null;
   created_at: Date;
   updated_at: Date;
 }
