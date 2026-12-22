@@ -46,6 +46,11 @@ const locationRestrictionMigration = require("../../migrations/20261202010000-re
   down: (queryInterface: unknown, sequelize: unknown) => Promise<void>;
 };
 
+const renameListingImagesColumnMigration = require("../../migrations/20261202020000-rename-listing-images-image-url-to-object-key") as {
+  up: (queryInterface: unknown, sequelize: unknown) => Promise<void>;
+  down: (queryInterface: unknown, sequelize: unknown) => Promise<void>;
+};
+
 const listingTables = [
   "categories",
   "listings",
@@ -303,6 +308,55 @@ describeDatabase("Listings database", () => {
       expect(columns[0].is_nullable).toBe("NO");
       expect(columns[0].column_default).toContain("now()");
     });
+
+    it("renames image_url to object_key while preserving constraints", async () => {
+      const [columnRows] = await db().query(
+        `SELECT column_name, is_nullable, data_type, character_maximum_length
+           FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'listing_images'
+            AND column_name IN ('object_key', 'image_url')`,
+      );
+
+      const columns = new Map(
+        (
+          columnRows as Array<{
+            column_name: string;
+            is_nullable: string;
+            data_type: string;
+            character_maximum_length: number | null;
+          }>
+        ).map((row) => [row.column_name, row]),
+      );
+
+      expect(columns.has("image_url")).toBe(false);
+      expect(columns.get("object_key")).toMatchObject({
+        is_nullable: "NO",
+        data_type: "character varying",
+        character_maximum_length: 255,
+      });
+
+      const [indexRows] = await db().query(
+        `SELECT indexname
+           FROM pg_indexes
+          WHERE schemaname = 'public'
+            AND tablename = 'listing_images'
+            AND indexname = 'listing_images_listing_id_display_order'`,
+      );
+
+      expect(indexRows).toHaveLength(1);
+
+      const [constraintRows] = await db().query(
+        `SELECT pg_get_constraintdef(oid) AS definition
+           FROM pg_constraint
+          WHERE conrelid = 'listing_images'::regclass
+            AND conname = 'listing_images_listing_id_fkey'`,
+      );
+
+      expect(
+        (constraintRows as Array<{ definition: string }>)[0].definition,
+      ).toContain("REFERENCES listings(id) ON UPDATE CASCADE ON DELETE CASCADE");
+    });
   });
 
   describe("migration rollback", () => {
@@ -319,6 +373,10 @@ describeDatabase("Listings database", () => {
         await migration.up(queryInterface, SequelizeLibrary);
         await alterationMigration.up(queryInterface, SequelizeLibrary);
         await locationRestrictionMigration.up(queryInterface, SequelizeLibrary);
+        await renameListingImagesColumnMigration.up(
+          queryInterface,
+          SequelizeLibrary,
+        );
       }
 
       for (const table of listingTables) {
@@ -447,11 +505,12 @@ describeDatabase("Listings database", () => {
 
       const image = await ListingImages.create({
         listingId: listing.id,
-        imageUrl: "https://example.com/image.jpg",
+        objectKey: `products/${listing.id}/image-1.png`,
       });
 
       expect(image.displayOrder).toBe(0);
       expect(image.createdAt).toBeInstanceOf(Date);
+      expect(image.objectKey).toBe(`products/${listing.id}/image-1.png`);
 
       const view = await ListingViews.create({
         listingId: listing.id,
@@ -725,7 +784,7 @@ describeDatabase("Listings database", () => {
       await Products.create({ listingId: listing.id, unitPrice: "10.00" });
       await ListingImages.create({
         listingId: listing.id,
-        imageUrl: "https://example.com/a.jpg",
+        objectKey: `products/${listing.id}/a.png`,
       });
       await ListingViews.create({ listingId: listing.id, userId: owner.id });
       await ListingReviews.create({

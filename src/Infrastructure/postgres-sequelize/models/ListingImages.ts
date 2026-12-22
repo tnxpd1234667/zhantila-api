@@ -15,7 +15,7 @@ import { Listings } from "./Listings";
 export interface ListingImagesAttributes {
   id: string;
   listingId: string;
-  imageUrl: string;
+  objectKey: string;
   displayOrder: number;
   createdAt: Date;
 }
@@ -46,8 +46,8 @@ export class ListingImages
   declare listingId: string;
 
   @AllowNull(false)
-  @Column({ type: DataType.STRING(255), field: "image_url" })
-  declare imageUrl: string;
+  @Column({ type: DataType.STRING(255), field: "object_key" })
+  declare objectKey: string;
 
   @AllowNull(false)
   @Default(0)

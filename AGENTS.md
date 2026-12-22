@@ -4,7 +4,7 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 
 ## Current implementation (verified)
 
-- `src/App.ts` creates the Express app with `express.json()`, `express.urlencoded()`, and `cookie-parser`, registers Keycloak auth routes under `/auth`, authenticated user-read routes under `/api/v1/users`, the health route `GET /api/v1/public/health`, and the centralized error handler. Success responses use `{ success, message, data }`.
+- `src/App.ts` creates the Express app with `express.json()`, `express.urlencoded()`, and `cookie-parser`, registers Keycloak auth routes under `/auth`, users/shops/locations/location-requests routes under `/api/v1`, the health route `GET /api/v1/public/health`, and the centralized error handler. Success responses use `{ success, message, data }`. Listing Images is an internal Listings subdomain service and is not wired as an HTTP API.
 - `src/Server.ts` loads `dotenv/config`, connects PostgreSQL and Redis, listens on `PORT` (default 5000), and exits on a listen error.
 - The users domain now implements Keycloak login and public registration:
   - `GET /auth/keycloak/login` starts a login transaction.
@@ -26,14 +26,15 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 - Location creation is implemented behind `AuthMiddleware` at `POST /api/v1/locations`. `CreateLocationsService` requires `location.create`, validates the country -> district -> neighborhood hierarchy (legacy `city` rows are still accepted as parents), verifies a supplied parent through `GetLocationsService.getOneLocation`, enforces matching `country_code`, generates the UUID/timestamps, and coordinates transaction ownership (external transactions are never committed or rolled back by the service). `CreateLocationsRepository` inserts through the `Locations` model and returns the `CreateLocationResponse` contract with string DECIMAL coordinates and ISO timestamps. Files: `request-schemas/createLocations.schema.ts`, `response-schemas/createLocations.schema.ts`, `types/createLocations.type.ts`, `repositories/createLocations.repository.ts`, `services/createLocations.service.ts`, `controllers/createLocations.controller.ts`, `routes/createLocations.route.ts`.
 - Location updates are implemented behind `AuthMiddleware` at `PUT /api/v1/locations/:location_id`. `UpdateLocationsService` requires `location.update`, rejects self-parenting before opening a transaction, and only performs parent/existing-location lookups when hierarchy, type, or omitted country-code values require them. Parent changes verify the parent exists, reject descendants through the parent chain, enforce the country -> district -> neighborhood type rules, and compare the effective country code with the parent. Type-only changes validate against the existing parent; clearing a parent is allowed only when the effective type is `country`. `UpdateLocationsRepository` updates only supplied fields through `Locations.update(..., { returning: true })`, supports explicit nullable clears for parent/coordinates, and returns null when no row is updated. Repository failures become `LocationUpdateError` (preserving cause); authorization, hierarchy, mismatch, and not-found errors propagate unchanged. Files: `request-schemas/updateLocations.schema.ts`, `response-schemas/updateLocations.schema.ts`, `types/updateLocations.type.ts`, `repositories/updateLocations.repository.ts`, `services/updateLocations.service.ts`, `controllers/updateLocations.controller.ts`, `routes/updateLocations.route.ts`.
 - Location deletion is implemented behind `AuthMiddleware` at `DELETE /api/v1/locations/:location_id`. `DeleteLocationsService` requires `location.delete` before opening a transaction, calls `DeleteLocationsRepository.deleteLocation`, hard-deletes through `Locations.destroy`, and returns the repository boolean unchanged (`false` when no row is deleted) while still committing a successful internal transaction. Repository failures become `LocationDeletionError` (preserving cause); application errors propagate unchanged. Both location update and delete follow the same transaction-ownership rules as the other write services. Files: `response-schemas/deleteLocations.schema.ts`, `repositories/deleteLocations.repository.ts`, `services/deleteLocations.service.ts`, `controllers/deleteLocations.controller.ts`, `routes/deleteLocations.route.ts`.
+- Listing Images is an internal subdomain under `src/domains/listings/listing-images/` and has no controllers, routes, HTTP endpoints, or OpenAPI operations. `ListingImagesService` is the public entry point and composes focused services: `UploadListingImagesService` (`uploadListingImages`), `GetListingImagesService` (`getOneListingImage`, `getAllListingImages`, `getListingImagesByIds`), `DeleteListingImagesService` (`deleteListingImage`), and `ExistsListingImageService` (`existsListingImage`). Upload accepts at most five actual Multer files per request (a listing may hold more across requests), verifies content through `verifyImageFiles`, streams disk files through `ObjectStorage`, stores only `object_key` and `display_order` in `listing_images`, and appends or inserts transactionally at an explicit display order by shifting existing rows. Read methods return API-facing `image_url` values from `ObjectStorage.getPublicUrl(object_key)`; `getOneListingImage` uses `display_order ASC, id ASC`, bulk reads use a single query, and empty results return `[]`. Delete verifies the record and object key, checks storage existence, deletes the object first, then deletes metadata and compacts display orders in one transaction. `existsListingImage` checks PostgreSQL (`id` + `object_key`) and object storage independently and throws `ListingImageStorageMismatchError` for either one-sided result while propagating genuine storage failures. All implementation, tests, types, errors, response schemas, and subdomain index files live under `src/domains/listings/listing-images/`: `response-schemas/listingImages.schema.ts`, `types/listingImages.type.ts`, `errors/listing.errors.ts`, `repositories/uploadListingImages.repository.ts`, `repositories/getListingImages.repository.ts`, `repositories/deleteListingImages.repository.ts`, `repositories/existsListingImages.repository.ts`, `services/listingImages.service.ts`, `services/uploadListingImages.service.ts`, `services/getListingImages.service.ts`, `services/deleteListingImages.service.ts`, `services/existsListingImage.service.ts`, `services/listingImage.mapper.ts`, and their `index.ts` files. Unit tests live under `tests/unit/services/` and `tests/unit/repositories/`.
 - Repository error-handling boundary: `UserRepositoryImpl` (`getRoleId`, `getUserRole`, `getUserPlatformRoleId`) and `UserUpdateRepository` (`updateUser`, `updateUserRole`) return `null` when a record is missing and let database errors propagate; services interpret null results and throw application errors (`UserNotFoundError`, `RoleNotFoundError`, `UserRoleAssignmentNotFoundError`). Repositories never throw application/business errors.
 - The system supports **exactly one platform role assignment per user** (one `platform_user_roles` row per user). Multi-role support is deferred and is not claimed by the hierarchy implementation.
 - Persistence models live in `src/Infrastructure/postgres-sequelize/models/` (not in the domain). All 28 migrated tables have `sequelize-typescript` decorator models: `Locations`, `Users`, `LocationRequests`, `PlatformRoles`, `PlatformPermissions`, `PlatformUserRoles`, `PlatformRolePermissions`, `Shops`, `ShopFollows`, `ShopLocations`, `PlatformSettings`, `UserSettings`, `AuditLogs`, `Categories`, `Listings`, `Services`, `Skills`, `Products`, `ProductWholesaleTiers`, `ListingImages`, `ListingLocations`, `ListingViews`, `ListingComments`, `ListingLikes`, `ListingWishlists`, `ListingCommentLikes`, `ListingReviews`, and `ListingShares`. Each model defines an attributes interface, a creation-attributes interface built with Sequelize `Optional`, uses `Model<Attributes, CreationAttributes>`, implements its attributes interface, uses `declare` for Sequelize-managed properties, and defines `@ForeignKey`/`@BelongsTo`/`@HasMany` associations. All models are registered in `Connection.ts`; `PlatformRoles` includes the `weight` field.
 - Redis is injected into `AuthRepository` and `CreateUserRepository`; Sequelize is injected into `CreateUserRepository`, `CreateUserService` (for transaction orchestration), and `AuthService` indirectly through `CreateUserRepository`. Transactions are passed explicitly to repository create/role operations.
-- OpenAPI documentation now covers every existing route inline: users auth (Keycloak register/login/callback) plus read/update/delete, shops creation/read/update/delete, shop-follows, locations reads plus creation/update/deletion, location-requests, and the app-level `GET /api/v1/public/health` and diagnostic `GET /api/v1/public/auth/test`. Each operation embeds its own request/response contract; the generated document has no endpoint `$ref`s or component schemas (20 paths / 32 operations). The shops domain implements creation, read, update, and delete flows and the locations domain implements public reads plus authenticated creation, update, and deletion; no listing API, order, receipt, logistics, or other business domain implementation exists (the listings tables are persistence-only). Settings, shop-location, and audit-log tables have persistence models only; their domain services/controllers are not implemented.
+- OpenAPI documentation now covers every existing route inline: users auth (Keycloak register/login/callback) plus read/update/delete, shops creation/read/update/delete, shop-follows, locations reads plus creation/update/deletion, location-requests, and the app-level `GET /api/v1/public/health` and diagnostic `GET /api/v1/public/auth/test`. Each operation embeds its own request/response contract; the generated document has no endpoint `$ref`s or component schemas (20 paths / 32 operations). The shops domain implements creation, read, update, and delete flows, the locations domain implements public reads plus authenticated creation, update, and deletion, and the listings domain currently implements only the internal Listing Images service; no listing CRUD, order, receipt, logistics, or other business domain implementation exists. Settings, shop-location, and audit-log tables have persistence models only; their domain services/controllers are not implemented.
 - The central OpenAPI platform lives in `src/Infrastructure/openapi/`: `Document.ts` owns the 3.1 document config, shared inline error/success response helpers, the `inlineAtLeastOneFieldSchema` helper, and cookie security scheme; `Register.ts` exports one shared `OpenAPIRegistry` and an idempotent registration function that aggregates domain `openapi/Index.ts` files plus app-level `paths/Health.ts` and `paths/Auth-test.ts`; `Generate.ts` writes `docs/openapi3.x.json` through a temporary file and atomic rename. `App.ts` serves the generated file at `/api-docs` and disables the route with a warning when the file is missing or invalid. Generation is manual only; no build/dev/startup generation occurs.
 - Still not implemented: global RBAC enforcement middleware, audit-logging runtime, settings runtime, Recombee recommendations, Resend email, and Cloudflare Images. The centralized error handler/application-error type, HTTP logging, Keycloak auth flow, session cookie helper, authentication middleware, reusable Zod validation middleware, users read/update/delete flows, shop creation, shop reads, shop updates, shop deletions, location reads, location creation, location updates, location deletions, all 28 persistence models, and the centralized OpenAPI platform are implemented.
-- Jest is configured (`jest.config.js`) with isolated unit tests under both `src/.../tests/unit/` and root `tests/unit/` for auth, create-user, get-users, update-users, delete-users, role-hierarchy, shop creation, shop reads, shop updates, shop deletions, location reads, location creation, location updates, location deletions, and repository layers. Database integration tests live in `src/Infrastructure/postgres-sequelize/tests/database/` and validate the listings schema, migration rollback, model registration/associations, defaults, constraints, and foreign-key behavior against `DB_TEST_NAME`; the suite is skipped when `DB_TEST_NAME` is unset, and `TestDatabase.ts` provides `ensureTestDatabase`, `runTestMigrations`, and `createTestSequelize` helpers. `npm test` runs Jest; `npm run build` remains the typecheck gate.
+- Jest is configured (`jest.config.js`) with isolated unit tests under both `src/.../tests/unit/` and root `tests/unit/` for auth, create-user, get-users, update-users, delete-users, role-hierarchy, shop creation, shop reads, shop updates, shop deletions, location reads, location creation, location updates, location deletions, listing image repository/service behavior (upload validation and ordering, reads, deletion/compaction, storage mismatches, and cleanup), image-content verification, and repository layers. Database integration tests live in `src/Infrastructure/postgres-sequelize/tests/database/` and validate the listings schema, migration rollback, model registration/associations, defaults, constraints, and foreign-key behavior against `DB_TEST_NAME`; the suite is skipped when `DB_TEST_NAME` is unset, and `TestDatabase.ts` provides `ensureTestDatabase`, `runTestMigrations`, and `createTestSequelize` helpers. `npm test` runs Jest; `npm run build` remains the typecheck gate.
 
 ## Persistence (implemented)
 
@@ -46,10 +47,11 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 - `20261201000000-create-listings-schema.js` creates 15 listings-domain tables in dependency order: `categories`, `listings`, `services`, `skills`, `products`, `product_wholesale_tiers`, `listing_images`, `listing_locations`, `listing_views`, `listing_comments`, `listing_likes`, `listing_wishlists`, `listing_comment_likes`, `listing_reviews`, and `listing_shares`; rollback drops them in reverse order. It adds check constraints (listing type/status, category public/private shape, pricing model, price/rating ranges, product quantities, image ordering), unique combinations (likes, wishlists, reviews, comment likes, listing-location, wholesale tier), partial indexes on active rows, and foreign-key policies (`listings.shop_id` `RESTRICT`, `listings.category_id` `SET NULL`, review/comment-like cascades, comment-like user `RESTRICT`, parent-comment `SET NULL`, view user `SET NULL`).
 - `20261202000000-adjust-listings-foreign-keys-and-comment-timestamp.js` changes `product_wholesale_tiers.product_listing_id` → `products.listing_id`, `listing_comments.listing_id`, `listing_likes.listing_id`, and `listing_wishlists.listing_id` to `ON DELETE CASCADE` (keeping `ON UPDATE CASCADE`), and adds `listing_comments.updated_at` as a non-null `TIMESTAMPTZ` defaulting to `now()`. Rollback restores the prior `RESTRICT` delete actions and removes `updated_at`.
 - `20261202010000-restrict-listing-locations-location-deletion.js` restores `listing_locations.location_id` → `locations.id` to `ON DELETE RESTRICT` (keeping `ON UPDATE CASCADE`); rollback returns it to `ON DELETE CASCADE`. `listing_locations.listing_id` remains `ON DELETE CASCADE`.
-- Every table created by the migrations now has a matching model under `src/Infrastructure/postgres-sequelize/models/`. Models reflect the final schema after all eight migrations (`users.deleted_at`, `platform_roles.weight`, locations timestamps, the listings schema plus its FK/timestamp adjustments and listing-location restriction, cascade actions on `shops.owner_id` and `audit_logs.actor_user_id`, and `user_settings`'s composite-only uniqueness).
+- `20261202020000-rename-listing-images-image-url-to-object-key.js` renames `listing_images.image_url` to `object_key` (`VARCHAR(255)`, not null) with `renameColumn`, preserving existing values, the primary key, the `listing_images_listing_id_display_order` index, and the `listing_id` foreign key. It also normalizes an unreleased object-storage variant by dropping `content_type`, `size_bytes`, their check constraint, and the object-key unique index. Rollback renames `object_key` back to `image_url`. The rename does not convert stored public URLs into object keys; such data requires a separate backfill.
+- Every table created by the migrations now has a matching model under `src/Infrastructure/postgres-sequelize/models/`. Models reflect the final schema after all nine migrations (`users.deleted_at`, `platform_roles.weight`, locations timestamps, the listings schema plus its FK/timestamp adjustments, listing-location restriction, and the `listing_images` object-key rename, cascade actions on `shops.owner_id` and `audit_logs.actor_user_id`, and `user_settings`'s composite-only uniqueness).
 - Schema highlights: PostgreSQL `gen_random_uuid()` defaults; `UNIQUE NULLS NOT DISTINCT` on `locations(name, type, parent_location_id)`; `LOWER(email)` index; partial index on active shops; check constraints for shop status (`unverified|verified|partner`), location type, location-request type/status; unique join constraints for platform RBAC, shop follows, and shop locations. Composite unique indexes for the join tables and `user_settings` are also declared on the models; the `locations` `UNIQUE NULLS NOT DISTINCT` constraint cannot be represented by Sequelize 6 model indexes and remains migration-only.
 - **User settings uniqueness:** `user_settings.key` is **not** independently unique. Uniqueness is enforced by the composite `UNIQUE (key, user_id)` constraint `user_settings_key_user_id_key` (equivalent to one row per `(user_id, key)` pair), so different users may store the same preference key.
-- No tables exist yet for orders, receipts, logistics, reports, feedbacks, notifications, help center, or resellers — even though seeded permissions reference those domains. The listings tables exist at the persistence layer only; no listings API/service/controller/repository/OpenAPI contract is implemented.
+- No tables exist yet for orders, receipts, logistics, reports, feedbacks, notifications, help center, or resellers — even though seeded permissions reference those domains. The listings tables exist with an internal Listing Images service; listing CRUD, category management, and the other listings-domain behaviors are not implemented.
 - Seeders live in `src/Infrastructure/postgres-sequelize/seeding/` with shared seed data in `seeding/data/`. RBAC seeders use `data/rbac.js`, `data/role-weights.js`, plus four idempotent seeders: 4 platform roles (`customer`, `moderator`, `admin`, `superadmin`) with weights 1–4, 113 permissions, 362 role-permission links, and a role-weight mapping seeder that updates existing roles without creating duplicates. `shop.create` is assigned only to `admin` and `superadmin`; `shop.read_self`, `shop.read_one`, `shop.update_self`, and `shop.delete_self` are assigned to every role. `location.create` and `location.update` are assigned to `admin`/`superadmin`; `location.delete` is assigned to `superadmin` only. `user.create` and `listing_review.delete_self_shop` are intentionally seeded but unassigned.
 - Location seeders use `data/location.js` plus `20261105020001-seed-locations.js`: 6 locations (Ethiopia/Addis Ababa/Bole and Kenya/Nairobi/Westlands). Countries are inserted before cities and cities before districts, and rollback deletes districts before cities before countries to respect the self-referencing foreign key. After `20261116000000-align-locations-schema.js`, `locations` has `created_at`/`updated_at`; legacy seed data uses `city` while the create API accepts `country`, `district`, and `neighborhood`.
 - Platform-settings seeders use `data/platform-settings.js` plus `20261105020002-seed-platform-settings.js`: `reseller.program_enabled` with JSONB value `{"enabled": true}`, the exact description, and `updated_by_user_id = NULL`. JSONB values are serialized with `JSON.stringify` before insertion, and rollback deletes by key.
@@ -58,12 +60,12 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 
 ## Arc42 target vs current gaps
 
-- Target domains: Users, Shops, Listings, Orders, Receipts, Logistics, Recommendation, Reports, Feedbacks, Notifications, Help Center, Resellers. Implemented: Users (Keycloak login, public registration, and read/update/delete flows) and Shops (creation, read, update, and delete flows) plus persistence models for locations, settings, follows, audit logs, and the listings domain; other domain services/controllers are empty scaffolding.
-- Target per-domain layers: API (routes, request schemas, controllers, response schemas) → service → data access (repositories; persistence models now under `src/Infrastructure/postgres-sequelize/models/`), plus authentication middleware. Current code has the users auth, read, update, and delete flows, shop creation, reads, updates, and deletions, their repositories/services, all 28 persistence models, migrations, and seeders; most other domain layers are still scaffolds.
-- Target cross-cutting concerns: Keycloak authentication, platform RBAC plus resource-ownership checks in the service layer, Zod validation middleware, centralized error handling, structured logging/audit logging, and platform/user settings. Current implementation has Keycloak login/registration, platform permission loading for sessions, data-driven role-hierarchy checks, structured HTTP logging, a reusable Zod validation middleware, and a minimal centralized error handler; global RBAC enforcement, resource-ownership checks, and settings runtime behavior are not implemented.
-- Target external systems: PostgreSQL, Redis, Keycloak, Recombee, Resend, Cloudflare Images. Current repo defines only Postgres and Redis containers; there are no app clients or env configuration for Keycloak, Recombee, Resend, or Cloudflare.
-- Target business behavior not implemented: default unverified-shop creation during registration, shop verification, listing/category management, engagement, checkout, reseller commissions, moderation, notifications, help center, and dynamic settings. Public registration itself is implemented.
-- Data model notes: shop statuses match arc42; `users.keycloak_subject` and `users.ref_code` exist for Keycloak identity and reseller attribution. Soft-deletion columns exist for `shops` (`deleted_at`, `is_closed`) and `users` (`deleted_at`, a nullable soft-deletion timestamp); shop reads exclude soft-deleted shops by default and `getOneShop` can opt in with `getDeletedShops`; shop deletion sets `deleted_at` rather than physically deleting the row. `platform_roles.weight` drives role hierarchy. The system supports exactly one platform role assignment per user; multi-role support is deferred.
+- Target domains: Users, Shops, Listings, Orders, Receipts, Logistics, Recommendation, Reports, Feedbacks, Notifications, Help Center, Resellers. Implemented: Users (Keycloak login, public registration, and read/update/delete flows), Shops (creation, read, update, and delete flows), and Listings (internal Listing Images service only), plus persistence models for locations, settings, follows, audit logs, and the full listings domain; other domain services/controllers are empty scaffolding.
+- Target per-domain layers: API (routes, request schemas, controllers, response schemas) → service → data access (repositories; persistence models now under `src/Infrastructure/postgres-sequelize/models/`), plus authentication middleware. Current code has the users auth, read, update, and delete flows, shop creation, reads, updates, and deletions, the internal Listing Images services/repository, all 28 persistence models, migrations, and seeders; most other domain layers are still scaffolds.
+- Target cross-cutting concerns: Keycloak authentication, platform RBAC plus resource-ownership checks in the service layer, Zod validation middleware, centralized error handling, structured logging/audit logging, and platform/user settings. Current implementation has Keycloak login/registration, platform permission loading for sessions, data-driven role-hierarchy checks, structured HTTP logging, a reusable Zod validation middleware, a minimal centralized error handler, and shared file-upload/object-storage infrastructure; global RBAC enforcement, general resource-ownership checks, and settings runtime behavior are not implemented.
+- Target external systems: PostgreSQL, Redis, Keycloak, Recombee, Resend, Cloudflare Images, and object storage. Current repo defines Postgres, Redis, and SeaweedFS containers and an S3-compatible object-storage adapter configured through `S3_*` environment variables; there are no app clients or env configuration for Recombee, Resend, or Cloudflare.
+- Target business behavior not implemented: default unverified-shop creation during registration, shop verification, full listing/category management (only the internal Listing Images service exists), engagement, checkout, reseller commissions, moderation, notifications, help center, and dynamic settings. Public registration itself is implemented.
+- Data model notes: shop statuses match arc42; `users.keycloak_subject` and `users.ref_code` exist for Keycloak identity and reseller attribution. Soft-deletion columns exist for `shops` (`deleted_at`, `is_closed`) and `users` (`deleted_at`, a nullable soft-deletion timestamp); shop reads exclude soft-deleted shops by default and `getOneShop` can opt in with `getDeletedShops`; shop deletion sets `deleted_at` rather than physically deleting the row. `listing_images` stores provider-independent `object_key` and `display_order`, never an absolute storage URL. `platform_roles.weight` drives role hierarchy. The system supports exactly one platform role assignment per user; multi-role support is deferred.
 - Arc42 documentation is incomplete: no runtime view, level-2 view only for the listing domain, two ADRs, and a short risks list.
 
 ## Commands
@@ -91,6 +93,124 @@ Early-stage scaffold for the Zhantila server-side API (Express 5 + TypeScript, C
 - Success response shape already in use: `{ success, message, data }`. Arc42 also defines an error shape `{ success, message, detail }`; the centralized error handler now returns `{ success: false, message, detail }` for `ApplicationError` and a generic 500 for unknown errors.
 - Authorization belongs in the service layer; authentication belongs in route middleware. Neither is implemented. Keep RBAC platform-scope only.
 - Do not add dependencies or architectural layers speculatively; this repo is still being scaffolded.
+
+## File Upload and Object Storage
+
+### Why Multer and the AWS SDK are both used
+
+- **Multer** handles the HTTP transport concern: it parses `multipart/form-data`, enforces the initial file count/size/MIME limits, and writes incoming files to a temporary disk directory.
+- **The AWS SDK** handles only the storage-provider concern inside the infrastructure adapter. It is used to talk to SeaweedFS (or any S3-compatible service) with `PutObject`, `HeadObject`, and `DeleteObject`.
+- They are intentionally separate. Multer never uploads to storage, and the S3 adapter never parses HTTP requests. Domain code uses neither directly.
+
+### Module responsibilities
+
+- `src/Infrastructure/file-upload/` is the shared HTTP-upload boundary:
+  - `FileUploadConfig.ts` owns the limits, accepted MIME types, and configurable temporary directory.
+  - `FileUploadMiddleware.ts` owns the single shared Multer instance, disk storage, filename generation, the initial MIME filter, Multer error normalization, and `handleUploadErrors()`.
+  - `ImageContentValidator.ts` performs file-content verification with the maintained `image-size` package and returns verified content type, extension, dimensions, and byte size.
+  - `TempFileCleanup.ts` provides best-effort removal of temporary files.
+- `src/Infrastructure/object-storage/ObjectStorage.ts` owns the provider-independent contract: `upload()`, `delete()`, `exists()`, and `getPublicUrl()`.
+- `ObjectStorageConfig.ts` reads `S3_*` environment variables and validates required values at startup.
+- `S3Client.ts` constructs the AWS SDK client.
+- `S3ObjectStorage.ts` implements `ObjectStorage` for any S3-compatible provider. This is the only place that imports AWS SDK commands.
+- Domains depend on the `ObjectStorage` interface, never on `S3ObjectStorage`, the AWS SDK, or SeaweedFS.
+
+### Complete upload lifecycle
+
+1. The route authenticates the request, validates route parameters, and then runs the shared Multer middleware.
+2. Multer receives the `multipart/form-data` body and writes each file to the temporary directory.
+3. The controller reads `req.files` and passes them to the domain service.
+4. The future Listings service authorizes the operation and verifies that the listing exists; Listing Images is an internal subdomain and performs neither check.
+5. The service verifies actual file content and confirms it matches the declared MIME type.
+6. The service generates a unique object key under the listing type prefix, for example `products/{listingId}/{imageId}.webp`.
+7. The service streams each disk file through `ObjectStorage.upload()` using `createReadStream`, never loading the full image into memory.
+8. The service persists only `object_key` and `display_order` in `listing_images`, inside a database transaction.
+9. The service returns public URLs generated by `ObjectStorage.getPublicUrl()` in the standard response envelope.
+10. Temporary files are removed in a `finally` block on success and on every failure path.
+
+Object storage is not part of the PostgreSQL transaction. The implementation therefore uses compensation: if a later upload fails, earlier uploaded keys are deleted; if metadata persistence fails, uploaded keys are deleted and the transaction is rolled back; replacement uploads new objects before deleting old ones.
+
+### Current disk-storage configuration and limits
+
+- Temporary directory: `FILE_UPLOAD_TEMP_DIR`, or `os.tmpdir()/zhantila-uploads` when unset.
+- Maximum size per image: **5 MB**.
+- Maximum files per request: **10**.
+- Accepted declared MIME types: `image/jpeg`, `image/png`, `image/webp`.
+- Multer writes with a random UUID filename and a safe extension derived from the declared MIME type.
+- Multer's MIME filter is only an initial check because clients can spoof `Content-Type`. `ImageContentValidator` reads the file header with `image-size`, verifies the detected type is JPEG/PNG/WebP, and requires the detected type to match the declared MIME type.
+- This is header-level validation, not a full image decode. It does not prove the image is safe against every malicious payload or decompression bomb. If stronger guarantees are required, add a full decoder such as `sharp` in the infrastructure layer rather than weakening the current boundary.
+
+### Current SeaweedFS development configuration
+
+- `docker-compose.yml` defines a `seaweedfs` service using `chrislusf/seaweedfs:4.55` with S3 and filer ports exposed locally.
+- The application uses the S3-compatible API configured through `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, and optional `S3_PUBLIC_BASE_URL`.
+- The development bucket is `zhantila-listings` (value comes from the environment, not source code).
+- The client uses path-style addressing (`forcePathStyle: true`), which is required by SeaweedFS-style deployments.
+- Never commit real credentials. `.env` is gitignored; documentation and tests must refer to variable names only.
+
+### How future domains use the upload middleware
+
+- Reuse the existing shared instance: `handleUploadErrors(upload.array("<field>", FILE_UPLOAD_CONFIG.maxFiles))`.
+- Validate route parameters before the upload middleware so invalid requests do not write temporary files.
+- Pass `req.files` to a domain service; do not upload or persist from the controller.
+- Always clean temporary files in a `finally` block.
+- Do not create a second Multer instance or a domain-specific upload configuration unless a documented technical requirement cannot be met by extending the shared configuration.
+- Extend `FileUploadConfig` and `ImageContentValidator` for new shared limits or file kinds instead of duplicating logic per domain.
+
+### Domain dependency rule
+
+Domain services accept an injected `ObjectStorage` instance. They must not import `@aws-sdk/*`, `S3ObjectStorage`, SeaweedFS-specific modules, or Cloudflare-specific modules. Provider-specific behavior belongs in `src/Infrastructure/object-storage/`.
+
+### Why PostgreSQL stores object keys, not provider URLs
+
+- Object keys are provider-independent identifiers. A bucket, CDN domain, region, or provider can change without rewriting rows.
+- Absolute URLs may expire, may be environment-specific, and may not be appropriate for private documents.
+- `listing_images` stores `object_key` and `display_order`. Public URLs are derived at response time with `getPublicUrl(key)`.
+- Temporary local paths from Multer are never persisted.
+
+### How public URLs are generated
+
+`S3ObjectStorage.getPublicUrl(key)` uses `S3_PUBLIC_BASE_URL` when configured, otherwise `${S3_ENDPOINT}/${S3_BUCKET}`. It strips trailing slashes from the base URL and URL-encodes each key segment while preserving `/`. Domains return this value in API responses but never store it as the permanent identifier.
+
+### Private storage and signed URLs
+
+The current contract only exposes public URLs because listing images are public. When private documents are introduced:
+
+- Add an explicit signed-URL method to the `ObjectStorage` contract, for example `getSignedUrl(key, expiresInSeconds)`.
+- Implement it in the S3 adapter using `@aws-sdk/s3-request-presigner`; keep the signing logic entirely in infrastructure.
+- Keep storing only the object key. Do not persist signed URLs.
+- Enforce authorization in the domain service before issuing a signed URL.
+- Do not expose a public URL for private objects.
+
+### Temporary-file cleanup and object-storage failure considerations
+
+- Temporary files are removed in `finally`, including permission failures, invalid content, upload failures, and database failures.
+- If one upload in a batch fails, previously uploaded objects in that batch are deleted; the API does not report success.
+- If metadata persistence fails, uploaded objects are deleted and the database transaction is rolled back.
+- Replacement uploads new objects first. Old metadata is swapped in a transaction and old objects are deleted only after the new metadata has been persisted. A failure preserves the old images.
+- Deleting an image removes the object before committing the metadata deletion, so a storage failure rolls back the metadata. A commit failure after object deletion can leave metadata pointing at a missing object; this is the unavoidable non-atomic boundary between PostgreSQL and object storage.
+- Best-effort cleanup failures can leave orphaned objects. A future reconciliation job can list bucket objects and remove keys with no `listing_images` row. Upload requests must still never be reported as successful when an upload or metadata write failed.
+- When an externally supplied transaction is used, the service does not commit or roll back it. Object operations happen before the caller commits, so the caller must treat storage compensation as non-transactional.
+
+### Switching storage providers through configuration
+
+- Implement the existing `ObjectStorage` contract in a new infrastructure adapter.
+- Wire the new adapter once in `App.ts`; domain services keep receiving the same interface.
+- Keep provider credentials and endpoints in environment configuration.
+- No domain code, request schema, response schema, or database row needs to change when the provider changes.
+
+### Rules for future development
+
+- Future domains **must** reuse the existing upload middleware.
+- Future domains **must** reuse the existing `ObjectStorage` abstraction.
+- Never create a separate Multer configuration for each domain unless there is a justified technical requirement.
+- Never import AWS SDK commands into domain code.
+- Never make domain services depend directly on SeaweedFS or Cloudflare.
+- Provider-specific functionality belongs in the Infrastructure layer.
+- New storage providers should implement the existing `ObjectStorage` contract.
+- New upload requirements should extend shared infrastructure thoughtfully rather than duplicating it.
+- PostgreSQL stores object keys and metadata, never temporary paths or permanent provider URLs.
+- File-content verification must not be replaced by MIME filtering alone.
 
 ## Agent workflow
 

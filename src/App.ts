@@ -385,7 +385,6 @@ app.use(
   ),
 );
 
-
 // Public test route
 app.get("/api/v1/public/health", (_req, res) => {
   res.status(200).json({
