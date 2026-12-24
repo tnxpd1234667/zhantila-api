@@ -11,6 +11,8 @@ import { CategoryNotFoundError } from "../../../../../../src/domains/categories/
 import { GetCategoriesRepository } from "../../../../../../src/domains/categories/repositories/getCategories.repository";
 import { GetCategoriesService } from "../../../../../../src/domains/categories/services/getCategories.service";
 import type { GetCategoryRecord } from "../../../../../../src/domains/categories/types/getCategories.type";
+import type { GetPermissionService } from "../../../../../../src/cross-cutting/authorization/service/getPermission.service";
+import type { GetShopsService } from "../../../../../../src/domains/shops/services/getShops.service";
 
 const CATEGORY_ID = "30000000-0000-4000-8000-000000000001";
 const SHOP_ID = "40000000-0000-4000-8000-000000000001";
@@ -35,6 +37,8 @@ function buildRecord(
 describe("GetCategoriesService", () => {
   let getCategoriesService: GetCategoriesService;
   let getCategoriesRepository: jest.Mocked<GetCategoriesRepository>;
+  let getPermissionService: jest.Mocked<GetPermissionService>;
+  let getShopsService: jest.Mocked<GetShopsService>;
   let transaction: Transaction;
 
   beforeEach(() => {
@@ -42,10 +46,26 @@ describe("GetCategoriesService", () => {
 
     getCategoriesRepository = {
       getOneCategory: jest.fn(),
+      getAllCategories: jest.fn(),
     } as unknown as jest.Mocked<GetCategoriesRepository>;
     getCategoriesRepository.getOneCategory.mockResolvedValue(buildRecord());
 
-    getCategoriesService = new GetCategoriesService(getCategoriesRepository);
+    getPermissionService = {
+      getPermission: jest.fn(),
+      checkRoleHierarchy: jest.fn(),
+    } as unknown as jest.Mocked<GetPermissionService>;
+
+    getShopsService = {
+      getOneShop: jest.fn(),
+      getAllShops: jest.fn(),
+      getShopsByIds: jest.fn(),
+    } as unknown as jest.Mocked<GetShopsService>;
+
+    getCategoriesService = new GetCategoriesService(
+      getCategoriesRepository,
+      getPermissionService,
+      getShopsService,
+    );
   });
 
   afterEach(() => {
@@ -99,6 +119,8 @@ describe("GetCategoriesService", () => {
       created_at: CREATED_AT,
       updated_at: UPDATED_AT,
     });
+    expect(getPermissionService.getPermission).not.toHaveBeenCalled();
+    expect(getShopsService.getOneShop).not.toHaveBeenCalled();
   });
 
   it("returns shop-owned category for any reader context (including non-owner/buyer)", async () => {

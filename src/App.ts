@@ -184,6 +184,8 @@ const getShopsController = new GetShopsController(getShopsService);
 const getCategoriesRepository = new GetCategoriesRepository();
 const getCategoriesService = new GetCategoriesService(
   getCategoriesRepository,
+  getPermissionService,
+  getShopsService,
 );
 const getCategoriesController = new GetCategoriesController(
   getCategoriesService,
@@ -373,7 +375,7 @@ app.use(
 );
 app.use(
   "/api/v1/categories",
-  createGetCategoriesRoutes(getCategoriesController),
+  createGetCategoriesRoutes(getCategoriesController, authenticate.authenticate),
 );
 app.use(
   "/api/v1/shops/follows",

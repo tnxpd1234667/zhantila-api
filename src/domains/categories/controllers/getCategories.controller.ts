@@ -1,7 +1,13 @@
 import type { NextFunction, Request, Response } from "express";
 import { ApplicationError } from "../../../cross-cutting/error_handling/application-error";
-import type { GetOneCategory } from "../request-schemas/getCategories.schema";
-import type { GetOneCategoryResponse } from "../response-schemas/getCategories.schema";
+import type {
+  GetAllCategories,
+  GetOneCategory,
+} from "../request-schemas/getCategories.schema";
+import type {
+  GetAllCategoriesResponse,
+  GetOneCategoryResponse,
+} from "../response-schemas/getCategories.schema";
 import type { GetCategoriesService } from "../services/getCategories.service";
 
 export class GetCategoriesController {
@@ -38,6 +44,38 @@ export class GetCategoriesController {
         success: true,
         message: "category selected successfully",
         data: category,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getAllCategories(
+    req: Request,
+    res: Response<GetAllCategoriesResponse>,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.validated?.query as GetAllCategories | undefined;
+
+      if (!query) {
+        throw new ApplicationError("Invalid request query.", {
+          statusCode: 400,
+          code: "INVALID_QUERY",
+        });
+      }
+
+      const userId = req.user?.userId ?? req.user?.id;
+      const result = await this.getCategoriesService.getAllCategories(
+        query,
+        userId,
+      );
+
+      res.status(200).json({
+        success: true,
+        message: "categories selected successfully",
+        data: result.data,
+        meta: result.meta,
       });
     } catch (error) {
       next(error);
