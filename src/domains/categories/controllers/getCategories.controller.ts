@@ -1,6 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
 import { ApplicationError } from "../../../cross-cutting/error_handling/application-error";
-import { UnauthorizedError } from "../../users/errors/user.errors";
 import type { GetOneCategory } from "../request-schemas/getCategories.schema";
 import type { GetOneCategoryResponse } from "../response-schemas/getCategories.schema";
 import type { GetCategoriesService } from "../services/getCategories.service";
@@ -16,12 +15,6 @@ export class GetCategoriesController {
     next: NextFunction,
   ): Promise<void> {
     try {
-      const userId = req.user?.userId ?? req.user?.id;
-
-      if (!userId) {
-        throw new UnauthorizedError();
-      }
-
       const params = req.validated?.params as
         | Pick<GetOneCategory, "id">
         | undefined;
@@ -38,7 +31,6 @@ export class GetCategoriesController {
       }
 
       const category = await this.getCategoriesService.getOneCategory(
-        userId,
         categoryId,
       );
 

@@ -24,6 +24,7 @@ function buildModel(
     deletedAt: Date | null;
     createdAt: Date;
     updatedAt: Date;
+    shop: { id: string; displayName: string } | null;
   }> = {},
 ) {
   return {
@@ -35,6 +36,7 @@ function buildModel(
     deletedAt: null,
     createdAt: CREATED_AT,
     updatedAt: UPDATED_AT,
+    shop: null,
     ...overrides,
   } as unknown as Categories;
 }
@@ -63,6 +65,7 @@ describe("GetCategoriesRepository", () => {
       name: "Electronics",
       isPublic: false,
       shopId: null,
+      shop: null,
       createdAt: CREATED_AT,
       updatedAt: UPDATED_AT,
     });
@@ -76,7 +79,7 @@ describe("GetCategoriesRepository", () => {
     expect(result).toBeNull();
   });
 
-  it("DB03: returns null for a soft-deleted category", async () => {
+  it("DB03: excludes soft-deleted records", async () => {
     const findOneMock = jest
       .spyOn(Categories, "findOne")
       .mockResolvedValue(null as never);
@@ -86,36 +89,37 @@ describe("GetCategoriesRepository", () => {
     expect(result).toBeNull();
     expect(findOneMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ deletedAt: null }),
+        where: expect.objectContaining({ deletedAt: null, id: CATEGORY_ID }),
       }),
     );
   });
 
-  it("DB04: queries using the supplied category ID", async () => {
-    const findOneMock = jest
-      .spyOn(Categories, "findOne")
-      .mockResolvedValue(buildModel({ shopId: SHOP_ID }) as never);
+  it("DB04: includes shop summary for shop-owned categories", async () => {
+    const findOneMock = jest.spyOn(Categories, "findOne").mockResolvedValue(
+      buildModel({
+        shopId: SHOP_ID,
+        shop: { id: SHOP_ID, displayName: "Shop A" },
+      }) as never,
+    );
 
-    await repository.getOneCategory(CATEGORY_ID);
+    const result = await repository.getOneCategory(CATEGORY_ID);
 
     expect(findOneMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: CATEGORY_ID }),
+        include: [
+          expect.objectContaining({
+            as: "shop",
+            attributes: ["id", "displayName"],
+            required: false,
+          }),
+        ],
       }),
     );
-  });
-
-  it("DB05: excludes records where deleted_at is not null", async () => {
-    const findOneMock = jest
-      .spyOn(Categories, "findOne")
-      .mockResolvedValue(buildModel() as never);
-
-    await repository.getOneCategory(CATEGORY_ID);
-
-    const options = findOneMock.mock.calls[0][0];
-    expect(options?.where).toMatchObject({
-      id: CATEGORY_ID,
-      deletedAt: null,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        shopId: SHOP_ID,
+        shop: { id: SHOP_ID, displayName: "Shop A" },
+      }),
+    );
   });
 });

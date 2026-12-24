@@ -1,5 +1,6 @@
 import type { Transaction } from "sequelize";
 import { Categories } from "../../../Infrastructure/postgres-sequelize/models/Categories";
+import { Shops } from "../../../Infrastructure/postgres-sequelize/models/Shops";
 import type { GetCategoryRecord } from "../types/getCategories.type";
 
 export class GetCategoriesRepository {
@@ -20,6 +21,14 @@ export class GetCategoriesRepository {
         "createdAt",
         "updatedAt",
       ],
+      include: [
+        {
+          model: Shops,
+          as: "shop",
+          attributes: ["id", "displayName"],
+          required: false,
+        },
+      ],
       transaction,
     });
 
@@ -27,11 +36,19 @@ export class GetCategoriesRepository {
       return null;
     }
 
+    const shop = category.shop;
+
     return {
       id: category.id,
       name: category.name,
       isPublic: category.isPublic,
       shopId: category.shopId,
+      shop: shop
+        ? {
+            id: shop.id,
+            displayName: shop.displayName,
+          }
+        : null,
       createdAt: category.createdAt,
       updatedAt: category.updatedAt,
     };
