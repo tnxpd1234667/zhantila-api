@@ -41,6 +41,10 @@ import { CreateCategoriesRepository } from "./domains/categories/repositories/cr
 import { CreateCategoriesService } from "./domains/categories/services/createCategories.service";
 import { CreateCategoriesController } from "./domains/categories/controllers/createCategories.controller";
 import { createCreateCategoriesRoutes } from "./domains/categories/routes/createCategories.route";
+import { GetCategoriesRepository } from "./domains/categories/repositories/getCategories.repository";
+import { GetCategoriesService } from "./domains/categories/services/getCategories.service";
+import { GetCategoriesController } from "./domains/categories/controllers/getCategories.controller";
+import { createGetCategoriesRoutes } from "./domains/categories/routes/getCategories.route";
 import { GetShopsRepository } from "./domains/shops/repositories/getShops.repository";
 import { GetShopsService } from "./domains/shops/services/getShops.service";
 import { GetShopsController } from "./domains/shops/controllers/getShops.controller";
@@ -177,10 +181,21 @@ const getShopsService = new GetShopsService(
 );
 const getShopsController = new GetShopsController(getShopsService);
 
+const getCategoriesRepository = new GetCategoriesRepository();
+const getCategoriesService = new GetCategoriesService(
+  getPermissionService,
+  getShopsService,
+  getCategoriesRepository,
+);
+const getCategoriesController = new GetCategoriesController(
+  getCategoriesService,
+);
+
 const createCategoriesRepository = new CreateCategoriesRepository();
 const createCategoriesService = new CreateCategoriesService(
   getPermissionService,
   getShopsService,
+  getCategoriesService,
   createCategoriesRepository,
   sequelize,
 );
@@ -356,6 +371,13 @@ app.use(
   "/api/v1/categories",
   createCreateCategoriesRoutes(
     createCategoriesController,
+    authenticate.authenticate,
+  ),
+);
+app.use(
+  "/api/v1/categories",
+  createGetCategoriesRoutes(
+    getCategoriesController,
     authenticate.authenticate,
   ),
 );

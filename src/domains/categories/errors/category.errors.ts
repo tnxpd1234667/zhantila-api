@@ -20,3 +20,12 @@ export class InvalidCategoryVisibilityError extends ApplicationError {
     });
   }
 }
+
+export class CategoryNotFoundError extends ApplicationError {
+  constructor(message = "The requested category was not found.") {
+    super(message, {
+      statusCode: 404,
+      code: "CATEGORY_NOT_FOUND",
+    });
+  }
+}
