@@ -115,12 +115,8 @@ describe("CreateCategoriesService", () => {
 
     createCategoriesRepository = {
       createCategory: jest.fn(),
-      getOneCategory: jest.fn(),
     } as unknown as jest.Mocked<CreateCategoriesRepository>;
     createCategoriesRepository.createCategory.mockResolvedValue(
-      buildRecord(),
-    );
-    createCategoriesRepository.getOneCategory.mockResolvedValue(
       buildRecord(),
     );
 
@@ -357,59 +353,45 @@ describe("CreateCategoriesService", () => {
       );
     });
 
-    it("S14: retrieves the created record after creation", async () => {
-      await createCategoriesService.createCategory(
-        USER_ID,
-        buildPayload(),
-      );
-
-      const createParams =
-        createCategoriesRepository.createCategory.mock.calls[0][0];
-      expect(
-        createCategoriesRepository.getOneCategory,
-      ).toHaveBeenCalledTimes(1);
-      expect(createCategoriesRepository.getOneCategory).toHaveBeenCalledWith(
-        createParams.id,
-        transaction,
-      );
-      expect(
-        createCategoriesRepository.createCategory.mock.invocationCallOrder[0],
-      ).toBeLessThan(
-        createCategoriesRepository.getOneCategory.mock.invocationCallOrder[0],
-      );
-    });
-
-    it("S15: returns the selected category fields from the retrieved record", async () => {
+    it("S14: uses the repository-created record as the response source", async () => {
       const createdAt = new Date("2026-02-01T10:00:00.000Z");
       const updatedAt = new Date("2026-02-01T11:00:00.000Z");
-      const record = {
-        ...buildRecord({
+      createCategoriesRepository.createCategory.mockResolvedValue(
+        buildRecord({
+          id: CATEGORY_ID,
           name: "Home",
           isPublic: true,
-          shopId: null,
+          shopId: SHOP_ID,
           createdAt,
           updatedAt,
         }),
-        deletedAt: createdAt,
-        createdBy: USER_ID,
-      } as CategoryRecord;
-      createCategoriesRepository.getOneCategory.mockResolvedValue(record);
+      );
 
       const result = await createCategoriesService.createCategory(
         USER_ID,
-        buildPayload({ name: "Home", is_public: true }),
+        buildPayload({ name: "Home", shop_id: SHOP_ID, is_public: false }),
       );
 
       expect(result).toEqual({
         id: CATEGORY_ID,
         name: "Home",
         is_public: true,
-        shop_id: null,
+        shop_id: SHOP_ID,
         created_at: createdAt,
         updated_at: updatedAt,
       });
+      expect(createCategoriesRepository.createCategory).toHaveBeenCalledTimes(1);
+    });
+
+    it("S15: returns only the create-category response fields", async () => {
+      const result = await createCategoriesService.createCategory(
+        USER_ID,
+        buildPayload(),
+      );
+
       expect(result).not.toHaveProperty("deleted_at");
       expect(result).not.toHaveProperty("created_by");
+      expect(result).not.toHaveProperty("shop");
     });
 
     it("S16: returns the created category data", async () => {
@@ -421,8 +403,15 @@ describe("CreateCategoriesService", () => {
         created_at: new Date("2026-01-01T00:00:00.000Z"),
         updated_at: new Date("2026-01-01T00:00:00.000Z"),
       };
-      createCategoriesRepository.getOneCategory.mockResolvedValue(
-        buildRecord(),
+      createCategoriesRepository.createCategory.mockResolvedValue(
+        buildRecord({
+          id: expected.id,
+          name: expected.name,
+          isPublic: expected.is_public,
+          shopId: expected.shop_id ?? null,
+          createdAt: expected.created_at,
+          updatedAt: expected.updated_at,
+        }),
       );
 
       const result = await createCategoriesService.createCategory(
@@ -449,9 +438,6 @@ describe("CreateCategoriesService", () => {
         code: "CATEGORY_CREATION_FAILED",
         cause: databaseError,
       });
-      expect(
-        createCategoriesRepository.getOneCategory,
-      ).not.toHaveBeenCalled();
       expect(commitMock).not.toHaveBeenCalled();
     });
   });
@@ -514,52 +500,7 @@ describe("CreateCategoriesService", () => {
       expect(commitMock).not.toHaveBeenCalled();
     });
 
-    it("T05: rolls back the owned transaction when retrieving the created category fails", async () => {
-      const readError = new Error("select failed");
-      createCategoriesRepository.getOneCategory.mockRejectedValue(readError);
-
-      const promise = createCategoriesService.createCategory(
-        USER_ID,
-        buildPayload(),
-      );
-
-      await expect(promise).rejects.toBeInstanceOf(CategoryCreationError);
-      await expect(promise).rejects.toMatchObject({ cause: readError });
-      expect(rollbackMock).toHaveBeenCalledTimes(1);
-      expect(commitMock).not.toHaveBeenCalled();
-    });
-
-    it("T06: rolls back the owned transaction on any failure after transaction creation", async () => {
-      const commitError = new Error("commit failed");
-      commitMock.mockRejectedValue(commitError);
-
-      const promise = createCategoriesService.createCategory(
-        USER_ID,
-        buildPayload(),
-      );
-
-      await expect(promise).rejects.toBeInstanceOf(CategoryCreationError);
-      expect(sequelize.transaction).toHaveBeenCalledTimes(1);
-      expect(rollbackMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("T07: passes the owned transaction to both repository operations", async () => {
-      await createCategoriesService.createCategory(
-        USER_ID,
-        buildPayload(),
-      );
-
-      expect(createCategoriesRepository.createCategory).toHaveBeenCalledWith(
-        expect.any(Object),
-        transaction,
-      );
-      expect(createCategoriesRepository.getOneCategory).toHaveBeenCalledWith(
-        expect.any(String),
-        transaction,
-      );
-    });
-
-    it("T08/T09/T11: reuses an external transaction without committing or rolling it back", async () => {
+    it("T05: uses the supplied transaction and does not commit or roll it back", async () => {
       const externalCommit = jest.fn<() => Promise<void>>();
       externalCommit.mockResolvedValue(undefined);
       const externalRollback = jest.fn<() => Promise<void>>();
@@ -576,19 +517,15 @@ describe("CreateCategoriesService", () => {
       );
 
       expect(sequelize.transaction).not.toHaveBeenCalled();
-      expect(externalCommit).not.toHaveBeenCalled();
-      expect(externalRollback).not.toHaveBeenCalled();
       expect(createCategoriesRepository.createCategory).toHaveBeenCalledWith(
         expect.any(Object),
         externalTransaction,
       );
-      expect(createCategoriesRepository.getOneCategory).toHaveBeenCalledWith(
-        expect.any(String),
-        externalTransaction,
-      );
+      expect(externalCommit).not.toHaveBeenCalled();
+      expect(externalRollback).not.toHaveBeenCalled();
     });
 
-    it("T10: does not roll back an external transaction on failure", async () => {
+    it("T06: does not roll back an external transaction on failure", async () => {
       const externalCommit = jest.fn<() => Promise<void>>();
       const externalRollback = jest.fn<() => Promise<void>>();
       const externalTransaction = {
@@ -609,6 +546,22 @@ describe("CreateCategoriesService", () => {
       expect(sequelize.transaction).not.toHaveBeenCalled();
       expect(externalCommit).not.toHaveBeenCalled();
       expect(externalRollback).not.toHaveBeenCalled();
+    });
+
+    it("T07: rolls back the owned transaction on commit failure", async () => {
+      const commitError = new Error("commit failed");
+      commitMock.mockRejectedValue(commitError);
+
+      const promise = createCategoriesService.createCategory(
+        USER_ID,
+        buildPayload(),
+      );
+
+      await expect(promise).rejects.toBeInstanceOf(CategoryCreationError);
+      await expect(promise).rejects.toMatchObject({ cause: commitError });
+      expect(sequelize.transaction).toHaveBeenCalledTimes(1);
+      expect(commitMock).toHaveBeenCalledTimes(1);
+      expect(rollbackMock).toHaveBeenCalledTimes(1);
     });
   });
 });

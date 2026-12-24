@@ -114,57 +114,7 @@ describe("CreateCategoriesRepository", () => {
     expect(createMock.mock.calls[0][1]).toEqual({ transaction });
   });
 
-  it("DB03: retrieves a category with selected attributes excluding deleted_at and created_by", async () => {
-    const findByPkMock = jest
-      .spyOn(Categories, "findByPk")
-      .mockResolvedValue(
-        buildModel({
-          name: "Fashion",
-          isPublic: true,
-          shopId: SHOP_ID,
-        }) as never,
-      );
-
-    const result = await repository.getOneCategory(
-      CATEGORY_ID,
-      transaction,
-    );
-
-    expect(findByPkMock).toHaveBeenCalledTimes(1);
-    expect(findByPkMock).toHaveBeenCalledWith(CATEGORY_ID, {
-      attributes: [
-        "id",
-        "name",
-        "isPublic",
-        "shopId",
-        "createdAt",
-        "updatedAt",
-      ],
-      transaction,
-    });
-
-    const options = findByPkMock.mock.calls[0][1];
-    const attributes = Array.isArray(options?.attributes)
-      ? options.attributes
-      : [];
-
-    expect(attributes).toContain("createdAt");
-    expect(attributes).not.toContain("deletedAt");
-    expect(attributes).not.toContain("createdBy");
-    expect(attributes).not.toContain("deleted_at");
-    expect(attributes).not.toContain("created_by");
-
-    expect(result).toEqual({
-      id: CATEGORY_ID,
-      name: "Fashion",
-      isPublic: true,
-      shopId: SHOP_ID,
-      createdAt: new Date("2026-01-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-    });
-  });
-
-  it("DB04: propagates database creation failures", async () => {
+  it("DB03: propagates database creation failures", async () => {
     const databaseError = new Error("insert failed");
     jest.spyOn(Categories, "create").mockRejectedValue(databaseError as never);
 

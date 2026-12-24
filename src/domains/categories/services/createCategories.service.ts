@@ -69,31 +69,19 @@ export class CreateCategoriesService {
       const now = new Date();
       const categoryId = randomUUID();
 
-      await this.createCategoriesRepository.createCategory(
-        {
-          id: categoryId,
-          name: payload.name,
-          isPublic,
-          shopId:
-            payload.shop_id ?? null,
-          createdBy: userId,
-          createdAt: now,
-          updatedAt: now,
-        },
-        activeTransaction,
-      );
-
       const createdCategory =
-        await this.createCategoriesRepository.getOneCategory(
-          categoryId,
+        await this.createCategoriesRepository.createCategory(
+          {
+            id: categoryId,
+            name: payload.name,
+            isPublic,
+            shopId: payload.shop_id ?? null,
+            createdBy: userId,
+            createdAt: now,
+            updatedAt: now,
+          },
           activeTransaction,
         );
-
-      if (!createdCategory) {
-        throw new CategoryCreationError(
-          new Error("The created category could not be retrieved."),
-        );
-      }
 
       if (ownsTransaction) {
         await activeTransaction.commit();

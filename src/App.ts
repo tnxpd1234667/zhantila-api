@@ -195,7 +195,6 @@ const createCategoriesRepository = new CreateCategoriesRepository();
 const createCategoriesService = new CreateCategoriesService(
   getPermissionService,
   getShopsService,
-  getCategoriesService,
   createCategoriesRepository,
   sequelize,
 );

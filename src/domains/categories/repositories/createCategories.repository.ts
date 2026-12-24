@@ -26,25 +26,6 @@ export class CreateCategoriesRepository {
     return this.toRecord(category);
   }
 
-  async getOneCategory(
-    categoryId: string,
-    transaction?: Transaction,
-  ): Promise<CategoryRecord | null> {
-    const category = await Categories.findByPk(categoryId, {
-      attributes: [
-        "id",
-        "name",
-        "isPublic",
-        "shopId",
-        "createdAt",
-        "updatedAt",
-      ],
-      transaction,
-    });
-
-    return category ? this.toRecord(category) : null;
-  }
-
   private toRecord(category: Categories): CategoryRecord {
     return {
       id: category.id,
