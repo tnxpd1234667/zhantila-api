@@ -49,6 +49,10 @@ import { GetCategoriesRepository } from "./domains/categories/repositories/getCa
 import { GetCategoriesService } from "./domains/categories/services/getCategories.service";
 import { GetCategoriesController } from "./domains/categories/controllers/getCategories.controller";
 import { createGetCategoriesRoutes } from "./domains/categories/routes/getCategories.route";
+import { DeleteCategoriesRepository } from "./domains/categories/repositories/deleteCategories.repository";
+import { DeleteCategoriesService } from "./domains/categories/services/deleteCategories.service";
+import { DeleteCategoriesController } from "./domains/categories/controllers/deleteCategories.controller";
+import { createDeleteCategoriesRoutes } from "./domains/categories/routes/deleteCategories.route";
 import { GetShopsRepository } from "./domains/shops/repositories/getShops.repository";
 import { GetShopsService } from "./domains/shops/services/getShops.service";
 import { GetShopsController } from "./domains/shops/controllers/getShops.controller";
@@ -216,6 +220,18 @@ const updateCategoriesService = new UpdateCategoriesService(
 );
 const updateCategoriesController = new UpdateCategoriesController(
   updateCategoriesService,
+);
+
+const deleteCategoriesRepository = new DeleteCategoriesRepository();
+const deleteCategoriesService = new DeleteCategoriesService(
+  getPermissionService,
+  getCategoriesService,
+  getShopsService,
+  deleteCategoriesRepository,
+  sequelize,
+);
+const deleteCategoriesController = new DeleteCategoriesController(
+  deleteCategoriesService,
 );
 
 const updateShopsRepository = new UpdateShopsRepository();
@@ -397,6 +413,13 @@ app.use(
   "/api/v1/categories",
   createUpdateCategoriesRoutes(
     updateCategoriesController,
+    authenticate.authenticate,
+  ),
+);
+app.use(
+  "/api/v1/categories",
+  createDeleteCategoriesRoutes(
+    deleteCategoriesController,
     authenticate.authenticate,
   ),
 );

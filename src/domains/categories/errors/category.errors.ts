@@ -39,3 +39,13 @@ export class CategoryUpdateError extends ApplicationError {
     });
   }
 }
+
+export class CategoryDeletionError extends ApplicationError {
+  constructor(cause?: unknown) {
+    super("Unable to delete the category.", {
+      statusCode: 500,
+      code: "CATEGORY_DELETION_FAILED",
+      cause,
+    });
+  }
+}
