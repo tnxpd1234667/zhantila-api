@@ -29,3 +29,13 @@ export class CategoryNotFoundError extends ApplicationError {
     });
   }
 }
+
+export class CategoryUpdateError extends ApplicationError {
+  constructor(cause?: unknown) {
+    super("Unable to update the category.", {
+      statusCode: 500,
+      code: "CATEGORY_UPDATE_FAILED",
+      cause,
+    });
+  }
+}

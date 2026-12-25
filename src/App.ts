@@ -41,6 +41,10 @@ import { CreateCategoriesRepository } from "./domains/categories/repositories/cr
 import { CreateCategoriesService } from "./domains/categories/services/createCategories.service";
 import { CreateCategoriesController } from "./domains/categories/controllers/createCategories.controller";
 import { createCreateCategoriesRoutes } from "./domains/categories/routes/createCategories.route";
+import { UpdateCategoriesRepository } from "./domains/categories/repositories/updateCategories.repository";
+import { UpdateCategoriesService } from "./domains/categories/services/updateCategories.service";
+import { UpdateCategoriesController } from "./domains/categories/controllers/updateCategories.controller";
+import { createUpdateCategoriesRoutes } from "./domains/categories/routes/updateCategories.route";
 import { GetCategoriesRepository } from "./domains/categories/repositories/getCategories.repository";
 import { GetCategoriesService } from "./domains/categories/services/getCategories.service";
 import { GetCategoriesController } from "./domains/categories/controllers/getCategories.controller";
@@ -200,6 +204,18 @@ const createCategoriesService = new CreateCategoriesService(
 );
 const createCategoriesController = new CreateCategoriesController(
   createCategoriesService,
+);
+
+const updateCategoriesRepository = new UpdateCategoriesRepository();
+const updateCategoriesService = new UpdateCategoriesService(
+  getPermissionService,
+  getCategoriesService,
+  getShopsService,
+  updateCategoriesRepository,
+  sequelize,
+);
+const updateCategoriesController = new UpdateCategoriesController(
+  updateCategoriesService,
 );
 
 const updateShopsRepository = new UpdateShopsRepository();
@@ -376,6 +392,13 @@ app.use(
 app.use(
   "/api/v1/categories",
   createGetCategoriesRoutes(getCategoriesController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/categories",
+  createUpdateCategoriesRoutes(
+    updateCategoriesController,
+    authenticate.authenticate,
+  ),
 );
 app.use(
   "/api/v1/shops/follows",
