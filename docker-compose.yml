@@ -46,7 +46,29 @@ services:
       S3_BUCKET: ${S3_BUCKET}
     volumes:
     - seaweedfs_data:/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    container_name: zhantila-keycloak
+    restart: unless-stopped
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+
+  mailpit:
+    image: axllent/mailpit
+    container_name: zhantila-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 volumes:
   postgres_data:
   redis_data:
   seaweedfs_data:
+  keycloak_data:
