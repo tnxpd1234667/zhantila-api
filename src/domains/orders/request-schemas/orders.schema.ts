@@ -14,11 +14,22 @@ export const createOrderItemSchema = z.object({
   quantity: z.number().int().min(1).max(10000),
 });
 
+export const createOrderAddressSchema = z.object({
+  country: z.string().trim().min(1).max(120),
+  state: z.string().trim().min(1).max(120),
+  neighborhood: z.string().trim().min(1).max(255),
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+});
+
 export const createOrderSchema = z.object({
   shop_id: z.uuid(),
   idempotency_key: z.string().trim().min(1).max(128).optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   items: z.array(createOrderItemSchema).min(1).max(50),
+  delivery_address: createOrderAddressSchema.optional(),
+  origin_lat: z.number().finite().min(-90).max(90).optional(),
+  origin_lng: z.number().finite().min(-180).max(180).optional(),
 });
 
 export const listOrdersQuerySchema = z.object({

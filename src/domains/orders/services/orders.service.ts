@@ -6,8 +6,21 @@ import type {
   Orders,
   OrderStatus,
 } from "../../../Infrastructure/postgres-sequelize/models/Orders";
+import { PlatformSettings } from "../../../Infrastructure/postgres-sequelize/models/PlatformSettings";
 import { ProductWholesaleTiers } from "../../../Infrastructure/postgres-sequelize/models/ProductWholesaleTiers";
 import { Shops } from "../../../Infrastructure/postgres-sequelize/models/Shops";
+import {
+  DELIVERY_PRICING_SETTING_KEY,
+  RETURN_POLICY_SETTING_KEY,
+} from "../../logistics/services/logistics.service";
+import type {
+  DeliveryPricingSettings,
+  ReturnPolicySettings,
+} from "../../logistics/schemas/logistics.schema";
+import {
+  calculateDeliveryFee,
+  calculateHaversineMeters,
+} from "../../logistics/utils/distance";
 import { ForbiddenError, UnauthorizedError } from "../../users/errors/user.errors";
 import {
   InsufficientStockError,
@@ -24,7 +37,7 @@ import type {
   UpdateOrderStatusInput,
 } from "../request-schemas/orders.schema";
 import type { OrderDto } from "../response-schemas/orders.schema";
-import { centsToDecimal, resolveEffectiveUnitPrice } from "../utils/money";
+import { centsToDecimal, decimalToCents, resolveEffectiveUnitPrice } from "../utils/money";
 
 const ALLOWED_ORDER_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
   pending: ["confirmed", "cancelled"],
@@ -45,7 +58,25 @@ function toOrderDto(order: Orders): OrderDto {
     payment_status: order.paymentStatus,
     currency: order.currency,
     subtotal_amount: String(order.subtotalAmount),
+    delivery_fee: String(order.deliveryFee ?? "0.00"),
+    distance_meters: order.distanceMeters ?? null,
     total_amount: String(order.totalAmount),
+    delivery_address:
+      order.deliveryCountry ||
+      order.deliveryState ||
+      order.deliveryNeighborhood ||
+      order.deliveryLat !== null ||
+      order.deliveryLng !== null
+        ? {
+            country: order.deliveryCountry ?? null,
+            state: order.deliveryState ?? null,
+            neighborhood: order.deliveryNeighborhood ?? null,
+            latitude: order.deliveryLat ?? null,
+            longitude: order.deliveryLng ?? null,
+          }
+        : null,
+    delivery_rate_snapshot: order.deliveryRateSnapshot ?? null,
+    return_policy_snapshot: order.returnPolicySnapshot ?? null,
     notes: order.notes ?? null,
     cancelled_at: order.cancelledAt ?? null,
     cancel_reason: order.cancelReason ?? null,
@@ -76,11 +107,16 @@ function toOrderDto(order: Orders): OrderDto {
   };
 }
 
+export interface OrdersServiceHooks {
+  onPaymentConfirmed?: (orderId: string, tx: any) => Promise<void>;
+}
+
 export class OrdersService {
   constructor(
     private readonly repository: OrdersRepository,
     private readonly paymentProvider: PaymentProvider,
     private readonly sequelize: Sequelize,
+    private readonly hooks: OrdersServiceHooks = {},
   ) {}
 
   async createOrder(buyerId: string, input: CreateOrderInput): Promise<OrderDto> {
@@ -213,6 +249,42 @@ export class OrdersService {
       }
 
       const subtotal = centsToDecimal(subtotalCents);
+
+      // Snapshot active platform return policy & delivery pricing at order time.
+      const [deliverySettingRow, returnPolicyRow] = await Promise.all([
+        PlatformSettings.findOne({ where: { key: DELIVERY_PRICING_SETTING_KEY }, transaction: tx }),
+        PlatformSettings.findOne({ where: { key: RETURN_POLICY_SETTING_KEY }, transaction: tx }),
+      ]);
+      const deliverySetting = (deliverySettingRow?.value as DeliveryPricingSettings | undefined) ?? null;
+      const returnPolicySetting = (returnPolicyRow?.value as ReturnPolicySettings | undefined) ?? null;
+
+      let distanceMeters: number | null = null;
+      let deliveryFee = "0.00";
+      let deliveryFeeCents = 0n;
+      let deliveryRateSnapshot: Record<string, unknown> | null = null;
+
+      if (
+        input.delivery_address &&
+        input.origin_lat !== undefined &&
+        input.origin_lng !== undefined &&
+        deliverySetting?.active
+      ) {
+        distanceMeters = calculateHaversineMeters(
+          { lat: input.origin_lat, lng: input.origin_lng },
+          { lat: input.delivery_address.latitude, lng: input.delivery_address.longitude },
+        );
+        deliveryFee = calculateDeliveryFee(distanceMeters, deliverySetting.rate_per_meter);
+        deliveryFeeCents = decimalToCents(deliveryFee);
+        deliveryRateSnapshot = {
+          rate_per_meter: deliverySetting.rate_per_meter,
+          currency: deliverySetting.currency,
+          policy_version: deliverySetting.policy_version,
+          calculation_method: "haversine_straight_line",
+        };
+      }
+
+      const totalAmount = centsToDecimal(subtotalCents + deliveryFeeCents);
+
       const order = await this.repository.createOrder(
         {
           buyerId,
@@ -220,7 +292,18 @@ export class OrdersService {
           idempotencyKey: input.idempotency_key ?? null,
           currency: "ETB",
           subtotalAmount: subtotal,
-          totalAmount: subtotal,
+          deliveryFee,
+          distanceMeters,
+          totalAmount,
+          deliveryCountry: input.delivery_address?.country ?? null,
+          deliveryState: input.delivery_address?.state ?? null,
+          deliveryNeighborhood: input.delivery_address?.neighborhood ?? null,
+          deliveryLat: input.delivery_address?.latitude ?? null,
+          deliveryLng: input.delivery_address?.longitude ?? null,
+          originLat: input.origin_lat ?? null,
+          originLng: input.origin_lng ?? null,
+          deliveryRateSnapshot,
+          returnPolicySnapshot: returnPolicySetting ? { ...returnPolicySetting } : null,
           notes: input.notes ?? null,
           items: lineInputs,
         },
@@ -472,6 +555,9 @@ export class OrdersService {
           { paymentStatus: "confirmed" },
           tx,
         );
+        if (this.hooks.onPaymentConfirmed) {
+          await this.hooks.onPaymentConfirmed(orderId, tx);
+        }
       } else if (
         verification.status === "failed" ||
         verification.status === "expired" ||

@@ -17,6 +17,16 @@ export interface ListingLocationsAttributes {
   id: string;
   listingId: string;
   locationId: string;
+  provider?: string | null;
+  providerPlaceId?: string | null;
+  formattedAddress?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  countryCode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  attribution?: string | null;
 }
 
 export interface ListingLocationsCreationAttributes
@@ -55,6 +65,46 @@ export class ListingLocations
   @AllowNull(false)
   @Column({ type: DataType.UUID, field: "location_id" })
   declare locationId: string;
+
+  @AllowNull(true)
+  @Column({ type: DataType.STRING(32), field: "provider" })
+  declare provider: string | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.STRING(255), field: "provider_place_id" })
+  declare providerPlaceId: string | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.TEXT, field: "formatted_address" })
+  declare formattedAddress: string | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.STRING(120), field: "city" })
+  declare city: string | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.STRING(120), field: "state" })
+  declare state: string | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.STRING(120), field: "country" })
+  declare country: string | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.STRING(8), field: "country_code" })
+  declare countryCode: string | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.DOUBLE, field: "latitude" })
+  declare latitude: number | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.DOUBLE, field: "longitude" })
+  declare longitude: number | null;
+
+  @AllowNull(true)
+  @Column({ type: DataType.TEXT, field: "attribution" })
+  declare attribution: string | null;
 
   @BelongsTo(() => Listings, {
     foreignKey: "listingId",

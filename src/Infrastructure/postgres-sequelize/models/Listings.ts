@@ -47,6 +47,7 @@ export interface ListingsAttributes {
   listingType: ListingType;
   listingStatus: ListingStatus | null;
   isResellerProgramActive: boolean;
+  resellerCommissionPercent: string | null;
   deletedAt: Date | null;
   shopId: string;
   categoryId: string | null;
@@ -64,6 +65,7 @@ export interface ListingsCreationAttributes
     | "additionalAttributes"
     | "listingStatus"
     | "isResellerProgramActive"
+    | "resellerCommissionPercent"
     | "deletedAt"
     | "categoryId"
     | "publishedAt"
@@ -113,6 +115,10 @@ export class Listings
   @Default(false)
   @Column({ type: DataType.BOOLEAN, field: "is_reseller_program_active" })
   declare isResellerProgramActive: boolean;
+
+  @AllowNull(true)
+  @Column({ type: DataType.DECIMAL(5, 2), field: "reseller_commission_percent" })
+  declare resellerCommissionPercent: string | null;
 
   @AllowNull(true)
   @Column({ type: DataType.DATE, field: "deleted_at" })

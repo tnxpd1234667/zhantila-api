@@ -10,8 +10,11 @@ import {
   Table,
   UpdatedAt,
 } from "sequelize-typescript";
+import { OrderFulfillments } from "./OrderFulfillments";
 import { OrderItems } from "./OrderItems";
 import { PaymentAttempts } from "./PaymentAttempts";
+import { ResellerCommissions } from "./ResellerCommissions";
+import { ReturnRequests } from "./ReturnRequests";
 import { Shops } from "./Shops";
 import { Users } from "./Users";
 
@@ -79,6 +82,44 @@ export class Orders extends Model {
   @Column({ field: "total_amount", type: DataType.DECIMAL(12, 2), allowNull: false })
   declare totalAmount: string;
 
+  @Column({ field: "delivery_country", type: DataType.STRING(120), allowNull: true })
+  declare deliveryCountry: string | null;
+
+  @Column({ field: "delivery_state", type: DataType.STRING(120), allowNull: true })
+  declare deliveryState: string | null;
+
+  @Column({ field: "delivery_neighborhood", type: DataType.STRING(255), allowNull: true })
+  declare deliveryNeighborhood: string | null;
+
+  @Column({ field: "delivery_lat", type: DataType.DOUBLE, allowNull: true })
+  declare deliveryLat: number | null;
+
+  @Column({ field: "delivery_lng", type: DataType.DOUBLE, allowNull: true })
+  declare deliveryLng: number | null;
+
+  @Column({ field: "origin_lat", type: DataType.DOUBLE, allowNull: true })
+  declare originLat: number | null;
+
+  @Column({ field: "origin_lng", type: DataType.DOUBLE, allowNull: true })
+  declare originLng: number | null;
+
+  @Column({ field: "distance_meters", type: DataType.INTEGER, allowNull: true })
+  declare distanceMeters: number | null;
+
+  @Column({
+    field: "delivery_fee",
+    type: DataType.DECIMAL(12, 2),
+    allowNull: false,
+    defaultValue: "0.00",
+  })
+  declare deliveryFee: string;
+
+  @Column({ field: "delivery_rate_snapshot", type: DataType.JSONB, allowNull: true })
+  declare deliveryRateSnapshot: Record<string, unknown> | null;
+
+  @Column({ field: "return_policy_snapshot", type: DataType.JSONB, allowNull: true })
+  declare returnPolicySnapshot: Record<string, unknown> | null;
+
   @Column({ type: DataType.TEXT, allowNull: true })
   declare notes: string | null;
 
@@ -107,4 +148,13 @@ export class Orders extends Model {
 
   @HasMany(() => PaymentAttempts, "orderId")
   declare paymentAttempts?: PaymentAttempts[];
+
+  @HasMany(() => ReturnRequests, "orderId")
+  declare returnRequests?: ReturnRequests[];
+
+  @HasMany(() => ResellerCommissions, "orderId")
+  declare commissions?: ResellerCommissions[];
+
+  @HasMany(() => OrderFulfillments, "orderId")
+  declare fulfillments?: OrderFulfillments[];
 }

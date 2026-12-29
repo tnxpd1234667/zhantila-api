@@ -36,7 +36,18 @@ export interface OrderDto {
   payment_status: PaymentStatus;
   currency: string;
   subtotal_amount: string;
+  delivery_fee: string;
+  distance_meters: number | null;
   total_amount: string;
+  delivery_address: {
+    country: string | null;
+    state: string | null;
+    neighborhood: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  } | null;
+  delivery_rate_snapshot: Record<string, unknown> | null;
+  return_policy_snapshot: Record<string, unknown> | null;
   notes: string | null;
   cancelled_at: Date | null;
   cancel_reason: string | null;

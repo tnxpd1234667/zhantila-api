@@ -21,7 +21,18 @@ export interface CreateOrderDbInput {
   idempotencyKey: string | null;
   currency: string;
   subtotalAmount: string;
+  deliveryFee?: string;
+  distanceMeters?: number | null;
   totalAmount: string;
+  deliveryCountry?: string | null;
+  deliveryState?: string | null;
+  deliveryNeighborhood?: string | null;
+  deliveryLat?: number | null;
+  deliveryLng?: number | null;
+  originLat?: number | null;
+  originLng?: number | null;
+  deliveryRateSnapshot?: Record<string, unknown> | null;
+  returnPolicySnapshot?: Record<string, unknown> | null;
   notes: string | null;
   items: Array<{
     listingId: string;
@@ -106,7 +117,18 @@ export class OrdersRepository {
         paymentStatus: "pending",
         currency: input.currency,
         subtotalAmount: input.subtotalAmount,
+        deliveryFee: input.deliveryFee ?? "0.00",
+        distanceMeters: input.distanceMeters ?? null,
         totalAmount: input.totalAmount,
+        deliveryCountry: input.deliveryCountry ?? null,
+        deliveryState: input.deliveryState ?? null,
+        deliveryNeighborhood: input.deliveryNeighborhood ?? null,
+        deliveryLat: input.deliveryLat ?? null,
+        deliveryLng: input.deliveryLng ?? null,
+        originLat: input.originLat ?? null,
+        originLng: input.originLng ?? null,
+        deliveryRateSnapshot: input.deliveryRateSnapshot ?? null,
+        returnPolicySnapshot: input.returnPolicySnapshot ?? null,
         notes: input.notes,
       },
       { transaction },

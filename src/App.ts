@@ -127,6 +127,13 @@ import { UnconfiguredPaymentProvider } from "./domains/orders/provider/paymentPr
 import { OrdersRepository } from "./domains/orders/repositories/orders.repository";
 import { createOrdersRoutes } from "./domains/orders/routes/orders.route";
 import { OrdersService } from "./domains/orders/services/orders.service";
+import { LogisticsController } from "./domains/logistics/controllers/logistics.controller";
+import { createLogisticsRoutes } from "./domains/logistics/routes/logistics.route";
+import { LogisticsService } from "./domains/logistics/services/logistics.service";
+import { ResellerController } from "./domains/reseller/controllers/reseller.controller";
+import { createResellerRoutes } from "./domains/reseller/routes/reseller.route";
+import { ResellerService } from "./domains/reseller/services/reseller.service";
+import { createInteractionsRoutes } from "./domains/interactions/routes/interactions.route";
 import { RecommendationBufferService } from "./domains/recommendations/cache/recommendationBuffer.service";
 import { RecommendationsController } from "./domains/recommendations/controllers/recommendations.controller";
 import { UnconfiguredRecommendationProvider } from "./domains/recommendations/provider/unconfiguredRecommendationProvider";
@@ -565,6 +572,11 @@ app.use(
   createRecommendationsRoutes(recommendationsController, authenticate.authenticate),
 );
 
+const resellerService = new ResellerService(sequelize);
+const resellerController = new ResellerController(resellerService);
+const logisticsService = new LogisticsService(sequelize);
+const logisticsController = new LogisticsController(logisticsService);
+
 const ordersRepository = new OrdersRepository();
 const paymentProvider = process.env.CHAPA_SECRET_KEY?.trim()
   ? new ChapaPaymentProvider({ secretKey: process.env.CHAPA_SECRET_KEY.trim() })
@@ -573,12 +585,29 @@ const ordersService = new OrdersService(
   ordersRepository,
   paymentProvider,
   sequelize,
+  {
+    onPaymentConfirmed: async (orderId, tx) => {
+      await resellerService.accrueCommissionsForOrder(orderId, tx);
+    },
+  },
 );
 const ordersController = new OrdersController(ordersService);
 
 app.use(
   "/api/v1/orders",
   createOrdersRoutes(ordersController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/logistics",
+  createLogisticsRoutes(logisticsController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/reseller",
+  createResellerRoutes(resellerController, authenticate.authenticate),
+);
+app.use(
+  "/api/v1/interactions",
+  createInteractionsRoutes(authenticate.authenticate),
 );
 
 // Public test route
