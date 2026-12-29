@@ -42,6 +42,12 @@ export interface ListingDto {
   } | null;
   product: ProductDto | null;
   images: ListingImageDto[];
+  /**
+   * True only when the listing mutation committed successfully in PostgreSQL
+   * but post-commit image hydration failed. Clients must NOT treat `images: []`
+   * as evidence that existing images were deleted when this flag is true.
+   */
+  images_unavailable?: boolean;
   published_at: Date | null;
   created_at: Date;
   updated_at: Date;

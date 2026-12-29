@@ -15,6 +15,7 @@ import {
 import { ListingImageNotFoundError } from "../listing-images/errors/listing.errors";
 import type { ListingImageResponse } from "../listing-images/response-schemas/listingImages.schema";
 import type { ListingImagesService } from "../listing-images/services/listingImages.service";
+import logger from "../../../cross-cutting/logging/application-logging/logger";
 import type { ListingsRepository } from "../repositories/listings.repository";
 import type {
   CreateProductListingInput,
@@ -355,14 +356,21 @@ export class ListingsService {
     }
 
     // Fetch images AFTER commit so a transient image read failure cannot roll back
-    // or falsely report a failed listing update.
+    // or falsely report a failed listing update. Signal `images_unavailable: true`
+    // so clients never mistake an empty hydration fallback for deleted images.
     let images: ListingImageResponse[] = [];
+    let imagesUnavailable = false;
     try {
       images = await this.listingImagesService.getAllListingImages(listingId);
-    } catch {
-      images = [];
+    } catch (imageErr) {
+      imagesUnavailable = true;
+      logger.warn(
+        { err: imageErr, listingId },
+        "Listing update committed, but post-commit image hydration failed.",
+      );
     }
-    return toListingDto(updated, images);
+    const dto = toListingDto(updated, images);
+    return imagesUnavailable ? { ...dto, images_unavailable: true } : dto;
   }
 
   async deleteListing(

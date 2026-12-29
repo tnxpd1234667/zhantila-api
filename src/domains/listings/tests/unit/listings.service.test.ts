@@ -236,7 +236,7 @@ describe("ListingsService", () => {
     expect(result.data[0].listing_status).toBe("draft");
   });
 
-  it("does not roll back or fail updateListing if post-commit image read fails", async () => {
+  it("does not roll back or fail updateListing if post-commit image read fails, and marks images_unavailable", async () => {
     const { service, repository, listingImagesService, tx } = makeDeps();
     repository.findById.mockResolvedValue(makeListingRow() as never);
     repository.updateListing.mockResolvedValue(
@@ -254,6 +254,7 @@ describe("ListingsService", () => {
     expect(tx.rollback).not.toHaveBeenCalled();
     expect(dto.display_name).toBe("Edited Scarf");
     expect(dto.images).toEqual([]);
+    expect(dto.images_unavailable).toBe(true);
   });
 
   it("UnconfiguredObjectStorage fails with explicit 503 error", async () => {
