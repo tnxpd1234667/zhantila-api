@@ -13,7 +13,7 @@ export class LocationSearchController {
 
   async search(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const query = req.query as unknown as SearchLocationsQuery;
+      const query = (req.validated?.query ?? req.query) as SearchLocationsQuery;
       const results = await this.provider.search({
         query: query.q,
         limit: query.limit,
@@ -31,7 +31,7 @@ export class LocationSearchController {
 
   async lookup(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const query = req.query as unknown as LookupLocationQuery;
+      const query = (req.validated?.query ?? req.query) as LookupLocationQuery;
       const result = await this.provider.lookup({
         ...(query.place_id ? { placeId: query.place_id } : {}),
         ...(query.lat !== undefined ? { latitude: query.lat } : {}),

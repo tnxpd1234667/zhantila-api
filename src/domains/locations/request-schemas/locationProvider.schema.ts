@@ -18,10 +18,14 @@ export const lookupLocationQuerySchema = z
     lon: z.coerce.number().min(-180).max(180).optional(),
   })
   .refine(
-    (data) =>
-      Boolean(data.place_id) || (data.lat !== undefined && data.lon !== undefined),
+    (data) => {
+      const hasLat = data.lat !== undefined;
+      const hasLon = data.lon !== undefined;
+      if (hasLat !== hasLon) return false;
+      return Boolean(data.place_id) || (hasLat && hasLon);
+    },
     {
-      message: "Provide either place_id or both lat and lon.",
+      message: "Provide either place_id or both lat and lon (not partial coordinates).",
     },
   );
 
