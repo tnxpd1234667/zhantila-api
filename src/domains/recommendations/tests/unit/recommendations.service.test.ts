@@ -99,12 +99,13 @@ describe("RecommendationsService & Redis buffer", () => {
 
     const repo = {
       findAll: jest.fn<ListingsRepository["findAll"]>(),
-      findById: jest
-        .fn<ListingsRepository["findById"]>()
-        .mockImplementation(async (id: string) => {
-          if (id === "c") return makeListing("c", { listingStatus: "draft" }) as never;
-          return makeListing(id) as never;
-        }),
+      findByIds: jest
+        .fn<ListingsRepository["findByIds"]>()
+        .mockResolvedValue([
+          makeListing("a"),
+          makeListing("b"),
+          makeListing("c", { listingStatus: "draft" }),
+        ] as never),
     } as unknown as ListingsRepository;
 
     const images = {

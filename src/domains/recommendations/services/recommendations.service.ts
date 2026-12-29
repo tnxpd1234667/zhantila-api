@@ -152,9 +152,17 @@ export class RecommendationsService {
           }
         }
 
+        const fetchedRows =
+          orderedIds.length > 0
+            ? await this.listingsRepository.findByIds(orderedIds)
+            : [];
+        const rowsById = new Map<string, Listings>();
+        for (const row of fetchedRows) {
+          rowsById.set(row.id, row);
+        }
         const eligibleRows: Listings[] = [];
         for (const id of orderedIds) {
-          const row = await this.listingsRepository.findById(id);
+          const row = rowsById.get(id);
           if (row && isEligiblePublicListing(row)) {
             eligibleRows.push(row);
           }

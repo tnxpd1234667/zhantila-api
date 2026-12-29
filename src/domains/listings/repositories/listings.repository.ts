@@ -149,6 +149,18 @@ export class ListingsRepository {
     });
   }
 
+  async findByIds(
+    listingIds: string[],
+    transaction?: Transaction,
+  ): Promise<Listings[]> {
+    if (listingIds.length === 0) return [];
+    return Listings.findAll({
+      where: { id: { [Op.in]: listingIds }, deletedAt: { [Op.is]: null } },
+      include: listingIncludes,
+      transaction,
+    });
+  }
+
   async findImageById(
     listingId: string,
     imageId: string,

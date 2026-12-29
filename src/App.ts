@@ -121,6 +121,11 @@ import { ListingsController } from "./domains/listings/controllers/listings.cont
 import { ListingsRepository } from "./domains/listings/repositories/listings.repository";
 import { createListingsRoutes } from "./domains/listings/routes/listings.route";
 import { ListingsService } from "./domains/listings/services/listings.service";
+import { OrdersController } from "./domains/orders/controllers/orders.controller";
+import { UnconfiguredPaymentProvider } from "./domains/orders/provider/paymentProvider.types";
+import { OrdersRepository } from "./domains/orders/repositories/orders.repository";
+import { createOrdersRoutes } from "./domains/orders/routes/orders.route";
+import { OrdersService } from "./domains/orders/services/orders.service";
 import { RecommendationBufferService } from "./domains/recommendations/cache/recommendationBuffer.service";
 import { RecommendationsController } from "./domains/recommendations/controllers/recommendations.controller";
 import { UnconfiguredRecommendationProvider } from "./domains/recommendations/provider/unconfiguredRecommendationProvider";
@@ -557,6 +562,20 @@ const recommendationsController = new RecommendationsController(
 app.use(
   "/api/v1/recommendations",
   createRecommendationsRoutes(recommendationsController, authenticate.authenticate),
+);
+
+const ordersRepository = new OrdersRepository();
+const paymentProvider = new UnconfiguredPaymentProvider();
+const ordersService = new OrdersService(
+  ordersRepository,
+  paymentProvider,
+  sequelize,
+);
+const ordersController = new OrdersController(ordersService);
+
+app.use(
+  "/api/v1/orders",
+  createOrdersRoutes(ordersController, authenticate.authenticate),
 );
 
 // Public test route

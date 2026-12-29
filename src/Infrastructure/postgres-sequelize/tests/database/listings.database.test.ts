@@ -367,7 +367,10 @@ describeDatabase("Listings database", () => {
   describe("migration rollback", () => {
     it("drops and recreates all listings tables", async () => {
       const queryInterface = db().getQueryInterface();
+      const ordersMigration = require("../../migrations/20261230000000-create-orders-and-payments.js");
 
+      // Roll back newer dependent orders migration before dropping listings tables.
+      await ordersMigration.down(queryInterface);
       await migration.down(queryInterface, SequelizeLibrary);
 
       try {
@@ -386,6 +389,7 @@ describeDatabase("Listings database", () => {
           queryInterface,
           SequelizeLibrary,
         );
+        await ordersMigration.up(queryInterface, SequelizeLibrary);
       }
 
       for (const table of listingTables) {
