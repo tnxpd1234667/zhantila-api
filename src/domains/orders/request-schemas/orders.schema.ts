@@ -30,6 +30,8 @@ export const createOrderSchema = z.object({
   delivery_address: createOrderAddressSchema.optional(),
   origin_lat: z.number().finite().min(-90).max(90).optional(),
   origin_lng: z.number().finite().min(-180).max(180).optional(),
+  expected_delivery_fee: z.string().regex(/^\d+(?:\.\d{1,2})?$/).optional(),
+  expected_policy_version: z.number().int().min(1).optional(),
 });
 
 export const listOrdersQuerySchema = z.object({

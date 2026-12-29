@@ -22,15 +22,22 @@ import type {
 } from "../schemas/logistics.schema";
 import {
   calculateDeliveryFee,
-  calculateHaversineMeters,
   calculateRefundBreakdown,
 } from "../utils/distance";
+import {
+  UnconfiguredRoutingProvider,
+  type RoadRoutingProvider,
+} from "../provider/roadRoutingProvider";
 
 export const DELIVERY_PRICING_SETTING_KEY = "logistics.delivery_pricing";
 export const RETURN_POLICY_SETTING_KEY = "logistics.return_policy";
+export const DELIVERY_QUOTE_TTL_MS = 15 * 60 * 1000;
 
 export class LogisticsService {
-  constructor(private readonly sequelize: Sequelize) {}
+  constructor(
+    private readonly sequelize: Sequelize,
+    private readonly routingProvider: RoadRoutingProvider = new UnconfiguredRoutingProvider(),
+  ) {}
 
   async getDeliveryPricingSettings(): Promise<DeliveryPricingSettings | null> {
     const row = await PlatformSettings.findOne({
@@ -105,19 +112,30 @@ export class LogisticsService {
       );
     }
 
-    const distanceMeters = calculateHaversineMeters(
+    // Actual road distance from configured provider — NEVER silently fall back to Haversine.
+    const route = await this.routingProvider.calculateRoadRoute(
       { lat: input.origin_lat, lng: input.origin_lng },
       { lat: input.delivery_lat, lng: input.delivery_lng },
     );
-    const fee = calculateDeliveryFee(distanceMeters, settings.rate_per_meter);
+    const fee = calculateDeliveryFee(route.distanceMeters, settings.rate_per_meter);
+    const quotedAtMs = Date.parse(route.quotedAt);
+    const expiresAt = new Date(
+      (Number.isFinite(quotedAtMs) ? quotedAtMs : Date.now()) + DELIVERY_QUOTE_TTL_MS,
+    ).toISOString();
 
     return {
-      distance_meters: distanceMeters,
+      distance_meters: route.distanceMeters,
+      duration_seconds: route.durationSeconds,
       rate_per_meter: settings.rate_per_meter,
       currency: settings.currency,
       policy_version: settings.policy_version,
       delivery_fee: fee,
-      calculation_method: "haversine_straight_line" as const,
+      calculation_method: "road_routing" as const,
+      provider: route.provider,
+      provider_reference: route.providerReference,
+      mode: route.mode,
+      quoted_at: route.quotedAt,
+      expires_at: expiresAt,
     };
   }
 
@@ -197,6 +215,12 @@ export class LogisticsService {
       }
       if (order.shop?.ownerId !== actorUserId) {
         throw new ForbiddenError("Only the shop owner can update fulfillment.");
+      }
+      if (order.orderStatus === "cancelled") {
+        throw new ApplicationError("Cancelled orders cannot advance fulfillment.", {
+          statusCode: 409,
+          code: "ORDER_CANCELLED",
+        });
       }
 
       let fulfillment = await OrderFulfillments.findOne({

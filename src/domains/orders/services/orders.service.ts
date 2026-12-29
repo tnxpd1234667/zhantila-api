@@ -11,16 +11,20 @@ import { ProductWholesaleTiers } from "../../../Infrastructure/postgres-sequeliz
 import { Shops } from "../../../Infrastructure/postgres-sequelize/models/Shops";
 import {
   DELIVERY_PRICING_SETTING_KEY,
+  DELIVERY_QUOTE_TTL_MS,
   RETURN_POLICY_SETTING_KEY,
 } from "../../logistics/services/logistics.service";
 import type {
   DeliveryPricingSettings,
   ReturnPolicySettings,
 } from "../../logistics/schemas/logistics.schema";
+import { calculateDeliveryFee } from "../../logistics/utils/distance";
 import {
-  calculateDeliveryFee,
-  calculateHaversineMeters,
-} from "../../logistics/utils/distance";
+  UnconfiguredRoutingProvider,
+  type RoadRoutingProvider,
+} from "../../logistics/provider/roadRoutingProvider";
+import { ReferralAttributions } from "../../../Infrastructure/postgres-sequelize/models/ReferralAttributions";
+import { Op } from "sequelize";
 import { ForbiddenError, UnauthorizedError } from "../../users/errors/user.errors";
 import {
   InsufficientStockError,
@@ -109,6 +113,7 @@ function toOrderDto(order: Orders): OrderDto {
 
 export interface OrdersServiceHooks {
   onPaymentConfirmed?: (orderId: string, tx: any) => Promise<void>;
+  routingProvider?: RoadRoutingProvider;
 }
 
 export class OrdersService {
@@ -131,6 +136,87 @@ export class OrdersService {
       );
     }
     const listingIds = Array.from(qtyByListing.keys());
+
+    // Fetch road route OUTSIDE any database transaction so slow external HTTP
+    // calls never hold PostgreSQL locks open.
+    let precomputedDelivery: {
+      distanceMeters: number;
+      deliveryFee: string;
+      deliveryFeeCents: bigint;
+      deliveryRateSnapshot: Record<string, unknown>;
+    } | null = null;
+
+    if (
+      input.delivery_address &&
+      input.origin_lat !== undefined &&
+      input.origin_lng !== undefined
+    ) {
+      const deliverySettingRow = await PlatformSettings.findOne({
+        where: { key: DELIVERY_PRICING_SETTING_KEY },
+      });
+      const deliverySetting =
+        (deliverySettingRow?.value as DeliveryPricingSettings | undefined) ?? null;
+      if (!deliverySetting?.active) {
+        throw new ApplicationError(
+          "Delivery pricing settings are not configured or inactive.",
+          { statusCode: 503, code: "DELIVERY_PRICING_UNCONFIGURED" },
+        );
+      }
+
+      const router = this.hooks.routingProvider ?? new UnconfiguredRoutingProvider();
+      const route = await router.calculateRoadRoute(
+        { lat: input.origin_lat, lng: input.origin_lng },
+        {
+          lat: input.delivery_address.latitude,
+          lng: input.delivery_address.longitude,
+        },
+      );
+      const fee = calculateDeliveryFee(
+        route.distanceMeters,
+        deliverySetting.rate_per_meter,
+      );
+
+      if (
+        input.expected_delivery_fee !== undefined &&
+        input.expected_delivery_fee !== fee
+      ) {
+        throw new ApplicationError(
+          `Delivery fee changed from ${input.expected_delivery_fee} to ${fee}. Please review the updated total and resubmit.`,
+          { statusCode: 409, code: "DELIVERY_QUOTE_CHANGED" },
+        );
+      }
+      if (
+        input.expected_policy_version !== undefined &&
+        input.expected_policy_version !== deliverySetting.policy_version
+      ) {
+        throw new ApplicationError(
+          `Delivery pricing policy updated to version ${deliverySetting.policy_version}. Please review the updated quote.`,
+          { statusCode: 409, code: "DELIVERY_QUOTE_CHANGED" },
+        );
+      }
+
+      const quotedAtMs = Date.parse(route.quotedAt);
+      precomputedDelivery = {
+        distanceMeters: route.distanceMeters,
+        deliveryFee: fee,
+        deliveryFeeCents: decimalToCents(fee),
+        deliveryRateSnapshot: {
+          rate_per_meter: deliverySetting.rate_per_meter,
+          currency: deliverySetting.currency,
+          policy_version: deliverySetting.policy_version,
+          calculation_method: "road_routing",
+          provider: route.provider,
+          provider_reference: route.providerReference,
+          mode: route.mode,
+          duration_seconds: route.durationSeconds,
+          quoted_at: route.quotedAt,
+          expires_at: new Date(
+            (Number.isFinite(quotedAtMs) ? quotedAtMs : Date.now()) +
+              DELIVERY_QUOTE_TTL_MS,
+          ).toISOString(),
+        },
+      };
+    }
 
     const tx = await this.sequelize.transaction();
     try {
@@ -199,7 +285,26 @@ export class OrdersService {
         unitPriceSnapshot: string;
         appliedTierMinQuantity: number | null;
         lineTotal: string;
+        resellerTermsSnapshot: Record<string, unknown> | null;
       }> = [];
+
+      const snapshotTime = new Date();
+      const activeAttributions = await ReferralAttributions.findAll({
+        where: {
+          listingId: { [Op.in]: listingIds },
+          buyerUserId: buyerId,
+          consumedByOrderId: null,
+          expiresAt: { [Op.gt]: snapshotTime },
+        },
+        order: [["attributedAt", "ASC"]],
+        transaction: tx,
+      });
+      const firstAttrByListing = new Map<string, ReferralAttributions>();
+      for (const attr of activeAttributions) {
+        if (!firstAttrByListing.has(attr.listingId)) {
+          firstAttrByListing.set(attr.listingId, attr);
+        }
+      }
 
       for (const listing of listings) {
         const product = productsByListing.get(listing.id);
@@ -236,6 +341,24 @@ export class OrdersService {
         const lineTotalCents = effective.unitPriceCents * BigInt(qty);
         subtotalCents += lineTotalCents;
 
+        const attr = firstAttrByListing.get(listing.id) ?? null;
+        const resellerTermsSnapshot =
+          listing.isResellerProgramActive && listing.resellerCommissionPercent
+            ? {
+                is_reseller_program_active: true,
+                commission_percent: String(listing.resellerCommissionPercent),
+                attribution_id: attr?.id ?? null,
+                reseller_user_id: attr?.resellerUserId ?? null,
+                captured_at: snapshotTime.toISOString(),
+              }
+            : {
+                is_reseller_program_active: false,
+                commission_percent: null,
+                attribution_id: null,
+                reseller_user_id: null,
+                captured_at: snapshotTime.toISOString(),
+              };
+
         lineInputs.push({
           listingId: listing.id,
           listingTitleSnapshot: listing.displayName,
@@ -243,6 +366,7 @@ export class OrdersService {
           unitPriceSnapshot: effective.unitPrice,
           appliedTierMinQuantity: effective.appliedTierMinQuantity,
           lineTotal: centsToDecimal(lineTotalCents),
+          resellerTermsSnapshot,
         });
 
         await this.repository.adjustProductStock(listing.id, -qty, tx);
@@ -250,38 +374,18 @@ export class OrdersService {
 
       const subtotal = centsToDecimal(subtotalCents);
 
-      // Snapshot active platform return policy & delivery pricing at order time.
-      const [deliverySettingRow, returnPolicyRow] = await Promise.all([
-        PlatformSettings.findOne({ where: { key: DELIVERY_PRICING_SETTING_KEY }, transaction: tx }),
-        PlatformSettings.findOne({ where: { key: RETURN_POLICY_SETTING_KEY }, transaction: tx }),
-      ]);
-      const deliverySetting = (deliverySettingRow?.value as DeliveryPricingSettings | undefined) ?? null;
-      const returnPolicySetting = (returnPolicyRow?.value as ReturnPolicySettings | undefined) ?? null;
+      // Snapshot active platform return policy at order time.
+      const returnPolicyRow = await PlatformSettings.findOne({
+        where: { key: RETURN_POLICY_SETTING_KEY },
+        transaction: tx,
+      });
+      const returnPolicySetting =
+        (returnPolicyRow?.value as ReturnPolicySettings | undefined) ?? null;
 
-      let distanceMeters: number | null = null;
-      let deliveryFee = "0.00";
-      let deliveryFeeCents = 0n;
-      let deliveryRateSnapshot: Record<string, unknown> | null = null;
-
-      if (
-        input.delivery_address &&
-        input.origin_lat !== undefined &&
-        input.origin_lng !== undefined &&
-        deliverySetting?.active
-      ) {
-        distanceMeters = calculateHaversineMeters(
-          { lat: input.origin_lat, lng: input.origin_lng },
-          { lat: input.delivery_address.latitude, lng: input.delivery_address.longitude },
-        );
-        deliveryFee = calculateDeliveryFee(distanceMeters, deliverySetting.rate_per_meter);
-        deliveryFeeCents = decimalToCents(deliveryFee);
-        deliveryRateSnapshot = {
-          rate_per_meter: deliverySetting.rate_per_meter,
-          currency: deliverySetting.currency,
-          policy_version: deliverySetting.policy_version,
-          calculation_method: "haversine_straight_line",
-        };
-      }
+      const distanceMeters = precomputedDelivery?.distanceMeters ?? null;
+      const deliveryFee = precomputedDelivery?.deliveryFee ?? "0.00";
+      const deliveryFeeCents = precomputedDelivery?.deliveryFeeCents ?? 0n;
+      const deliveryRateSnapshot = precomputedDelivery?.deliveryRateSnapshot ?? null;
 
       const totalAmount = centsToDecimal(subtotalCents + deliveryFeeCents);
 

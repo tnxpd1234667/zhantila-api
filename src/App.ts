@@ -130,6 +130,10 @@ import { OrdersService } from "./domains/orders/services/orders.service";
 import { LogisticsController } from "./domains/logistics/controllers/logistics.controller";
 import { createLogisticsRoutes } from "./domains/logistics/routes/logistics.route";
 import { LogisticsService } from "./domains/logistics/services/logistics.service";
+import {
+  GeoapifyRoutingProvider,
+  UnconfiguredRoutingProvider,
+} from "./domains/logistics/provider/roadRoutingProvider";
 import { ResellerController } from "./domains/reseller/controllers/reseller.controller";
 import { createResellerRoutes } from "./domains/reseller/routes/reseller.route";
 import { ResellerService } from "./domains/reseller/services/reseller.service";
@@ -572,9 +576,13 @@ app.use(
   createRecommendationsRoutes(recommendationsController, authenticate.authenticate),
 );
 
+const routingProvider = process.env.GEOAPIFY_API_KEY?.trim()
+  ? new GeoapifyRoutingProvider({ apiKey: process.env.GEOAPIFY_API_KEY.trim() })
+  : new UnconfiguredRoutingProvider();
+
 const resellerService = new ResellerService(sequelize);
 const resellerController = new ResellerController(resellerService);
-const logisticsService = new LogisticsService(sequelize);
+const logisticsService = new LogisticsService(sequelize, routingProvider);
 const logisticsController = new LogisticsController(logisticsService);
 
 const ordersRepository = new OrdersRepository();
@@ -586,6 +594,7 @@ const ordersService = new OrdersService(
   paymentProvider,
   sequelize,
   {
+    routingProvider,
     onPaymentConfirmed: async (orderId, tx) => {
       await resellerService.accrueCommissionsForOrder(orderId, tx);
     },

@@ -41,6 +41,7 @@ export interface CreateOrderDbInput {
     unitPriceSnapshot: string;
     appliedTierMinQuantity: number | null;
     lineTotal: string;
+    resellerTermsSnapshot?: Record<string, unknown> | null;
   }>;
 }
 
@@ -143,6 +144,7 @@ export class OrdersRepository {
         unitPriceSnapshot: item.unitPriceSnapshot,
         appliedTierMinQuantity: item.appliedTierMinQuantity,
         lineTotal: item.lineTotal,
+        resellerTermsSnapshot: item.resellerTermsSnapshot ?? null,
       })),
       { transaction },
     );

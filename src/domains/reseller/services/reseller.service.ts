@@ -135,51 +135,80 @@ export class ResellerService {
       });
     }
 
-    // Ignore self-referrals silently without awarding credit.
+    // Ignore self-referrals explicitly without awarding credit.
     if (link.resellerUserId === buyerUserId) {
       return { attributed: false, reason: "self_referral" as const };
     }
 
-    const now = new Date();
-    // First qualifying sharer wins within the active 30-day window.
-    const existingActive = await ReferralAttributions.findOne({
-      where: {
-        listingId: link.listingId,
-        buyerUserId,
-        consumedByOrderId: null,
-        expiresAt: { [Op.gt]: now },
-      },
-      order: [["attributedAt", "ASC"]],
+    const listing = await Listings.findByPk(link.listingId, {
+      attributes: ["id", "isResellerProgramActive", "resellerCommissionPercent", "deletedAt"],
     });
-
-    if (existingActive) {
-      return {
-        attributed: false,
-        reason: "existing_active_attribution" as const,
-        attribution_id: existingActive.id,
-        reseller_user_id: existingActive.resellerUserId,
-        expires_at: existingActive.expiresAt,
-      };
+    if (!listing || listing.deletedAt || !listing.isResellerProgramActive || !listing.resellerCommissionPercent) {
+      return { attributed: false, reason: "reseller_program_inactive" as const };
     }
 
-    const expiresAt = new Date(now.getTime() + ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60 * 1000);
-    const created = await ReferralAttributions.create({
-      referralLinkId: link.id,
-      listingId: link.listingId,
-      buyerUserId,
-      resellerUserId: link.resellerUserId,
-      attributedAt: now,
-      expiresAt,
-      consumedByOrderId: null,
-    });
+    // Transaction-scoped advisory lock prevents concurrent clicks A & B from
+    // creating conflicting active attributions for the same (listing, buyer).
+    const tx = await this.sequelize.transaction();
+    try {
+      await this.sequelize.query(
+        "SELECT pg_advisory_xact_lock(hashtext(:lockKey))",
+        {
+          replacements: { lockKey: `ref_attr:${link.listingId}:${buyerUserId}` },
+          transaction: tx,
+        },
+      );
 
-    return {
-      attributed: true,
-      reason: "created" as const,
-      attribution_id: created.id,
-      reseller_user_id: created.resellerUserId,
-      expires_at: created.expiresAt,
-    };
+      const now = new Date();
+      // First qualifying click wins for the entire 30-day window (no reset on repeat).
+      const existingActive = await ReferralAttributions.findOne({
+        where: {
+          listingId: link.listingId,
+          buyerUserId,
+          consumedByOrderId: null,
+          expiresAt: { [Op.gt]: now },
+        },
+        order: [["attributedAt", "ASC"]],
+        transaction: tx,
+      });
+
+      if (existingActive) {
+        await tx.commit();
+        return {
+          attributed: false,
+          reason: "existing_active_attribution" as const,
+          attribution_id: existingActive.id,
+          reseller_user_id: existingActive.resellerUserId,
+          expires_at: existingActive.expiresAt,
+        };
+      }
+
+      const expiresAt = new Date(now.getTime() + ATTRIBUTION_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+      const created = await ReferralAttributions.create(
+        {
+          referralLinkId: link.id,
+          listingId: link.listingId,
+          buyerUserId,
+          resellerUserId: link.resellerUserId,
+          attributedAt: now,
+          expiresAt,
+          consumedByOrderId: null,
+        },
+        { transaction: tx },
+      );
+
+      await tx.commit();
+      return {
+        attributed: true,
+        reason: "created" as const,
+        attribution_id: created.id,
+        reseller_user_id: created.resellerUserId,
+        expires_at: created.expiresAt,
+      };
+    } catch (error) {
+      await tx.rollback();
+      throw error;
+    }
   }
 
   /**
@@ -210,25 +239,58 @@ export class ResellerService {
           continue;
         }
 
-        const listing = await Listings.findByPk(item.listingId, { transaction: tx });
-        if (!listing || !listing.isResellerProgramActive || !listing.resellerCommissionPercent) {
-          continue;
+        // Prefer immutable order-item terms snapshot captured at order creation
+        // so mid-checkout rate changes never alter earned commission terms.
+        const snapshot = item.resellerTermsSnapshot as
+          | {
+              is_reseller_program_active?: boolean;
+              commission_percent?: string | null;
+              attribution_id?: string | null;
+              reseller_user_id?: string | null;
+            }
+          | null
+          | undefined;
+
+        let percent: string | null = null;
+        let resellerUserId: string | null = null;
+        let attributionToConsume: ReferralAttributions | null = null;
+
+        if (snapshot) {
+          if (
+            !snapshot.is_reseller_program_active ||
+            !snapshot.commission_percent ||
+            !snapshot.reseller_user_id
+          ) {
+            continue;
+          }
+          percent = snapshot.commission_percent;
+          resellerUserId = snapshot.reseller_user_id;
+          if (snapshot.attribution_id) {
+            attributionToConsume = await ReferralAttributions.findByPk(
+              snapshot.attribution_id,
+              { transaction: tx },
+            );
+          }
+        } else {
+          const listing = await Listings.findByPk(item.listingId, { transaction: tx });
+          if (!listing || !listing.isResellerProgramActive || !listing.resellerCommissionPercent) {
+            continue;
+          }
+          attributionToConsume = await ReferralAttributions.findOne({
+            where: {
+              listingId: item.listingId,
+              buyerUserId: order.buyerId,
+              consumedByOrderId: null,
+              expiresAt: { [Op.gt]: now },
+            },
+            order: [["attributedAt", "ASC"]],
+            transaction: tx,
+          });
+          if (!attributionToConsume) continue;
+          percent = String(listing.resellerCommissionPercent);
+          resellerUserId = attributionToConsume.resellerUserId;
         }
 
-        // First qualifying unconsumed attribution within 30 days.
-        const attribution = await ReferralAttributions.findOne({
-          where: {
-            listingId: item.listingId,
-            buyerUserId: order.buyerId,
-            consumedByOrderId: null,
-            expiresAt: { [Op.gt]: now },
-          },
-          order: [["attributedAt", "ASC"]],
-          transaction: tx,
-        });
-        if (!attribution) continue;
-
-        const percent = String(listing.resellerCommissionPercent);
         const base = String(item.lineTotal);
         const amount = calculateCommissionAmount(base, percent);
 
@@ -237,7 +299,7 @@ export class ResellerService {
             orderId: order.id,
             orderItemId: item.id,
             listingId: item.listingId,
-            resellerUserId: attribution.resellerUserId,
+            resellerUserId,
             commissionPercentSnapshot: percent,
             commissionBaseAmount: base,
             commissionAmount: amount,
@@ -250,7 +312,7 @@ export class ResellerService {
         await ResellerPayouts.create(
           {
             commissionId: commission.id,
-            resellerUserId: attribution.resellerUserId,
+            resellerUserId,
             amount,
             currency: order.currency,
             provider: "unconfigured",
@@ -261,7 +323,9 @@ export class ResellerService {
           { transaction: tx },
         );
 
-        await attribution.update({ consumedByOrderId: order.id }, { transaction: tx });
+        if (attributionToConsume && !attributionToConsume.consumedByOrderId) {
+          await attributionToConsume.update({ consumedByOrderId: order.id }, { transaction: tx });
+        }
         createdCommissions.push(commission);
       }
 

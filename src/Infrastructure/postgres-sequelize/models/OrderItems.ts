@@ -45,6 +45,9 @@ export class OrderItems extends Model {
   @Column({ field: "line_total", type: DataType.DECIMAL(12, 2), allowNull: false })
   declare lineTotal: string;
 
+  @Column({ field: "reseller_terms_snapshot", type: DataType.JSONB, allowNull: true })
+  declare resellerTermsSnapshot: Record<string, unknown> | null;
+
   @CreatedAt
   @Column({ field: "created_at", type: DataType.DATE })
   declare createdAt: Date;
