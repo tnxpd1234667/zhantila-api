@@ -122,6 +122,7 @@ import { ListingsRepository } from "./domains/listings/repositories/listings.rep
 import { createListingsRoutes } from "./domains/listings/routes/listings.route";
 import { ListingsService } from "./domains/listings/services/listings.service";
 import { OrdersController } from "./domains/orders/controllers/orders.controller";
+import { ChapaPaymentProvider } from "./domains/orders/provider/chapaPaymentProvider";
 import { UnconfiguredPaymentProvider } from "./domains/orders/provider/paymentProvider.types";
 import { OrdersRepository } from "./domains/orders/repositories/orders.repository";
 import { createOrdersRoutes } from "./domains/orders/routes/orders.route";
@@ -565,7 +566,9 @@ app.use(
 );
 
 const ordersRepository = new OrdersRepository();
-const paymentProvider = new UnconfiguredPaymentProvider();
+const paymentProvider = process.env.CHAPA_SECRET_KEY?.trim()
+  ? new ChapaPaymentProvider({ secretKey: process.env.CHAPA_SECRET_KEY.trim() })
+  : new UnconfiguredPaymentProvider();
 const ordersService = new OrdersService(
   ordersRepository,
   paymentProvider,
