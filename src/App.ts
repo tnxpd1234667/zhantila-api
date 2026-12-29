@@ -106,6 +106,17 @@ import { DeleteLocationRequestsController } from "./domains/location-requests/co
 import { GetLocationRequestsController } from "./domains/location-requests/controllers/getLocationRequests.controller";
 import { UpdateLocationRequestsController } from "./domains/location-requests/controllers/updateLocationRequests.controller";
 import { createLocationRequestsRoutes } from "./domains/location-requests/routes";
+import { DeleteListingImagesRepository } from "./domains/listings/listing-images/repositories/deleteListingImages.repository";
+import { ExistsListingImagesRepository } from "./domains/listings/listing-images/repositories/existsListingImages.repository";
+import { GetListingImagesRepository } from "./domains/listings/listing-images/repositories/getListingImages.repository";
+import { UploadListingImagesRepository } from "./domains/listings/listing-images/repositories/uploadListingImages.repository";
+import { ListingImagesService } from "./domains/listings/listing-images/services/listingImages.service";
+import { ListingsController } from "./domains/listings/controllers/listings.controller";
+import { ListingsRepository } from "./domains/listings/repositories/listings.repository";
+import { createListingsRoutes } from "./domains/listings/routes/listings.route";
+import { ListingsService } from "./domains/listings/services/listings.service";
+import type { ObjectStorage } from "./Infrastructure/object-storage/ObjectStorage";
+import { UnconfiguredObjectStorage } from "./Infrastructure/object-storage/UnconfiguredObjectStorage";
 
 
 declare module "express-serve-static-core" {
@@ -469,6 +480,47 @@ app.use(
     deleteLocationRequestsController,
     authenticate.authenticate,
   ),
+);
+
+function createObjectStorage(): ObjectStorage {
+  const hasS3 = Boolean(
+    process.env.S3_ENDPOINT &&
+      process.env.S3_REGION &&
+      process.env.S3_ACCESS_KEY &&
+      process.env.S3_SECRET_KEY &&
+      process.env.S3_BUCKET,
+  );
+  if (!hasS3) {
+    logger.warn("S3_* env vars not set; listing image uploads/deletes will return 503.");
+    return new UnconfiguredObjectStorage();
+  }
+  // Load lazily because ObjectStorageConfig validates env vars at module load time.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { S3ObjectStorage, s3Client, objectStorageConfig } = require("./Infrastructure/object-storage");
+  return new S3ObjectStorage(s3Client, objectStorageConfig);
+}
+
+const listingObjectStorage = createObjectStorage();
+const listingImagesService = new ListingImagesService(
+  new UploadListingImagesRepository(),
+  new GetListingImagesRepository(),
+  new DeleteListingImagesRepository(),
+  new ExistsListingImagesRepository(),
+  listingObjectStorage,
+  sequelize,
+);
+const listingsRepository = new ListingsRepository();
+const listingsService = new ListingsService(
+  listingsRepository,
+  listingImagesService,
+  getPermissionService,
+  sequelize,
+);
+const listingsController = new ListingsController(listingsService);
+
+app.use(
+  "/api/v1/listings",
+  createListingsRoutes(listingsController, authenticate.authenticate),
 );
 
 // Public test route
