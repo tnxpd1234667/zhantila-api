@@ -80,7 +80,13 @@ import { createDeleteShopFollowsRoutes } from "./domains/shops/shop-follows/rout
 import { GetLocationsRepository } from "./domains/locations/repositories/getLocations.repository";
 import { GetLocationsService } from "./domains/locations/services/getLocations.service";
 import { GetLocationsController } from "./domains/locations/controllers/getLocations.controller";
+import { LocationSearchController } from "./domains/locations/controllers/locationSearch.controller";
+import {
+  GeoapifyLocationProvider,
+  UnconfiguredLocationProvider,
+} from "./domains/locations/provider/geoapifyLocationProvider";
 import { createGetLocationsRoutes } from "./domains/locations/routes/getLocations.route";
+import { createLocationSearchRoutes } from "./domains/locations/routes/locationSearch.route";
 import { CreateLocationsRepository } from "./domains/locations/repositories/createLocations.repository";
 import { CreateLocationsService } from "./domains/locations/services/createLocations.service";
 import { CreateLocationsController } from "./domains/locations/controllers/createLocations.controller";
@@ -447,6 +453,14 @@ app.use(
     deleteShopFollowsController,
     authenticate.authenticate,
   ),
+);
+const locationProvider = process.env.GEOAPIFY_API_KEY?.trim()
+  ? new GeoapifyLocationProvider({ apiKey: process.env.GEOAPIFY_API_KEY.trim() })
+  : new UnconfiguredLocationProvider();
+const locationSearchController = new LocationSearchController(locationProvider);
+app.use(
+  "/api/v1/locations",
+  createLocationSearchRoutes(locationSearchController),
 );
 app.use(
   "/api/v1/locations",
