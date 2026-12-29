@@ -109,18 +109,28 @@ export class ListingsService {
   }> {
     try {
       let publicOnly = true;
-      if (query.listing_status && query.listing_status !== "published" && actorUserId) {
-        const canReadAll = await this.getPermissionService.getPermission(
-          actorUserId,
-          "listing.read_all",
-        );
-        if (canReadAll) {
-          publicOnly = false;
-        } else if (query.shop_id) {
+      if (actorUserId) {
+        const requestsNonPublic =
+          query.listing_status !== undefined && query.listing_status !== "published";
+        const isShopQuery = Boolean(query.shop_id);
+
+        if (isShopQuery && query.shop_id) {
           const shop = await Shops.findByPk(query.shop_id);
-          if (shop && shop.ownerId === actorUserId) {
+          if (shop && !shop.deletedAt && shop.ownerId === actorUserId) {
             publicOnly = false;
+          } else {
+            const canReadAll = await this.getPermissionService.getPermission(
+              actorUserId,
+              "listing.read_all",
+            );
+            if (canReadAll) publicOnly = false;
           }
+        } else if (requestsNonPublic) {
+          const canReadAll = await this.getPermissionService.getPermission(
+            actorUserId,
+            "listing.read_all",
+          );
+          if (canReadAll) publicOnly = false;
         }
       }
 
@@ -289,8 +299,10 @@ export class ListingsService {
     }
 
     const tx = await this.sequelize.transaction();
+    let committed = false;
+    let updated: Listings | null = null;
     try {
-      const updated = await this.repository.updateListing(
+      updated = await this.repository.updateListing(
         listingId,
         {
           ...(input.category_id !== undefined ? { categoryId: input.category_id } : {}),
@@ -333,13 +345,24 @@ export class ListingsService {
       );
       if (!updated) throw new ListingNotFoundError();
       await tx.commit();
-      const images = await this.listingImagesService.getAllListingImages(listingId);
-      return toListingDto(updated, images);
+      committed = true;
     } catch (error) {
-      await tx.rollback();
+      if (!committed) {
+        await tx.rollback();
+      }
       if (error instanceof ApplicationError) throw error;
       throw new ListingUpdateError(error);
     }
+
+    // Fetch images AFTER commit so a transient image read failure cannot roll back
+    // or falsely report a failed listing update.
+    let images: ListingImageResponse[] = [];
+    try {
+      images = await this.listingImagesService.getAllListingImages(listingId);
+    } catch {
+      images = [];
+    }
+    return toListingDto(updated, images);
   }
 
   async deleteListing(

@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { Shops } from "../../../../Infrastructure/postgres-sequelize/models/Shops";
 import { UnconfiguredObjectStorage } from "../../../../Infrastructure/object-storage/UnconfiguredObjectStorage";
@@ -115,7 +116,7 @@ describe("ListingsService", () => {
     const result = await service.getAllListings({
       page: 1,
       limit: 20,
-      order: "newest",
+      order: "desc",
     });
 
     expect(repository.findAll).toHaveBeenCalledWith(
@@ -162,6 +163,7 @@ describe("ListingsService", () => {
     const dto = await service.createProductListing("owner-1", {
       shop_id: "shop-1",
       display_name: "Ethiopian Cotton Scarf",
+      listing_type: "product",
       listing_status: "draft",
       is_reseller_program_active: false,
       product: {
@@ -211,13 +213,58 @@ describe("ListingsService", () => {
     ).rejects.toThrow(ListingImageNotFoundError);
   });
 
+  it("returns all statuses including drafts when authenticated shop owner lists own shop", async () => {
+    const { service, repository } = makeDeps();
+    jest.spyOn(Shops, "findByPk").mockResolvedValue({
+      id: "shop-1",
+      ownerId: "owner-1",
+      deletedAt: null,
+    } as never);
+    repository.findAll.mockResolvedValue({
+      rows: [makeListingRow({ listingStatus: "draft" })] as never,
+      total: 1,
+    });
+
+    const result = await service.getAllListings(
+      { page: 1, limit: 20, order: "desc", shop_id: "shop-1" },
+      "owner-1",
+    );
+
+    expect(repository.findAll).toHaveBeenCalledWith(
+      expect.objectContaining({ publicOnly: false, shopId: "shop-1" }),
+    );
+    expect(result.data[0].listing_status).toBe("draft");
+  });
+
+  it("does not roll back or fail updateListing if post-commit image read fails", async () => {
+    const { service, repository, listingImagesService, tx } = makeDeps();
+    repository.findById.mockResolvedValue(makeListingRow() as never);
+    repository.updateListing.mockResolvedValue(
+      makeListingRow({ displayName: "Edited Scarf" }) as never,
+    );
+    listingImagesService.getAllListingImages.mockRejectedValue(
+      new Error("Transient image read failure"),
+    );
+
+    const dto = await service.updateListing("owner-1", "listing-1", {
+      display_name: "Edited Scarf",
+    });
+
+    expect(tx.commit).toHaveBeenCalledTimes(1);
+    expect(tx.rollback).not.toHaveBeenCalled();
+    expect(dto.display_name).toBe("Edited Scarf");
+    expect(dto.images).toEqual([]);
+  });
+
   it("UnconfiguredObjectStorage fails with explicit 503 error", async () => {
     const storage = new UnconfiguredObjectStorage();
+    const payload = Buffer.from("abc");
     await expect(
       storage.upload({
         key: "test.jpg",
-        body: Buffer.from("abc"),
+        body: Readable.from(payload),
         contentType: "image/jpeg",
+        sizeBytes: payload.byteLength,
       }),
     ).rejects.toMatchObject({ statusCode: 503, code: "LISTING_IMAGE_STORAGE_UNAVAILABLE" });
   });
