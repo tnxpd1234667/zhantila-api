@@ -26,6 +26,9 @@ export class UserUpdateRepository {
     if (payload.locationId !== undefined) {
       changes.locationId = payload.locationId;
     }
+    if (payload.locationPreference !== undefined) {
+      changes.locationPreference = payload.locationPreference;
+    }
 
     await user.update(changes, { transaction });
 

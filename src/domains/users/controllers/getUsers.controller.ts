@@ -38,7 +38,10 @@ export class GetUsersController {
       res.status(200).json({
         success: true,
         message: "User retrieved successfully.",
-        data: this.toGetOneUserResponse(user),
+        data: {
+          ...this.toGetOneUserResponse(user),
+          location_preference: user.locationPreference ?? null,
+        },
       });
     } catch (error) {
       next(error);

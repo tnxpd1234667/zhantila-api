@@ -31,6 +31,22 @@ import { ShopFollows } from "./ShopFollows";
 import { Shops } from "./Shops";
 import { UserSettings } from "./UserSettings";
 
+/** Optional account preference snapshot, independent of the legacy location FK. */
+export interface UserLocationPreference {
+  provider: "geoapify";
+  provider_place_id: string;
+  display_name: string;
+  formatted_address: string;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  country_code: string | null;
+  latitude: number;
+  longitude: number;
+  result_type: string | null;
+  attribution: string;
+}
+
 export interface UsersAttributes {
   id: string;
   keycloakSubject: string;
@@ -38,6 +54,7 @@ export interface UsersAttributes {
   displayName: string;
   refCode: string | null;
   locationId: string;
+  locationPreference: UserLocationPreference | null;
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -46,7 +63,7 @@ export interface UsersAttributes {
 export interface UsersCreationAttributes
   extends Optional<
     UsersAttributes,
-    "id" | "refCode" | "deletedAt" | "createdAt" | "updatedAt"
+    "id" | "refCode" | "locationPreference" | "deletedAt" | "createdAt" | "updatedAt"
   > {}
 
 @Table({
@@ -86,6 +103,10 @@ export class Users
   @AllowNull(false)
   @Column({ type: DataType.UUID, field: "location_id" })
   declare locationId: string;
+
+  @AllowNull(true)
+  @Column({ type: DataType.JSONB, field: "location_preference" })
+  declare locationPreference: UserLocationPreference | null;
 
   @AllowNull(true)
   @Column({ type: DataType.DATE, field: "deleted_at" })

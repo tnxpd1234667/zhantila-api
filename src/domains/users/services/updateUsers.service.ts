@@ -58,6 +58,7 @@ export class UpdateUsersService {
           userId,
           displayName: updateUserPayload.display_name,
           locationId: updateUserPayload.location_id,
+          locationPreference: updateUserPayload.location_preference,
         },
         activeTransaction,
       );

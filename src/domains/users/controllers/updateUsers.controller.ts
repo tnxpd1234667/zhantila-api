@@ -110,6 +110,7 @@ export class UpdateUserController {
       id: user.id,
       display_name: user.displayName,
       location_id: user.locationId,
+      location_preference: user.locationPreference ?? null,
       updated_at: user.updatedAt,
     };
   }

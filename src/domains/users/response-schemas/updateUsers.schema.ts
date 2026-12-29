@@ -1,7 +1,10 @@
+import type { UserLocationPreference } from "../../../Infrastructure/postgres-sequelize/models/Users";
+
 export interface UpdateUser {
   id: string;
   display_name: string;
   location_id: string;
+  location_preference: UserLocationPreference | null;
   updated_at: Date;
 }
 
