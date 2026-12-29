@@ -121,6 +121,11 @@ import { ListingsController } from "./domains/listings/controllers/listings.cont
 import { ListingsRepository } from "./domains/listings/repositories/listings.repository";
 import { createListingsRoutes } from "./domains/listings/routes/listings.route";
 import { ListingsService } from "./domains/listings/services/listings.service";
+import { RecommendationBufferService } from "./domains/recommendations/cache/recommendationBuffer.service";
+import { RecommendationsController } from "./domains/recommendations/controllers/recommendations.controller";
+import { UnconfiguredRecommendationProvider } from "./domains/recommendations/provider/unconfiguredRecommendationProvider";
+import { createRecommendationsRoutes } from "./domains/recommendations/routes/recommendations.route";
+import { RecommendationsService } from "./domains/recommendations/services/recommendations.service";
 import type { ObjectStorage } from "./Infrastructure/object-storage/ObjectStorage";
 import { UnconfiguredObjectStorage } from "./Infrastructure/object-storage/UnconfiguredObjectStorage";
 
@@ -535,6 +540,23 @@ const listingsController = new ListingsController(listingsService);
 app.use(
   "/api/v1/listings",
   createListingsRoutes(listingsController, authenticate.authenticate),
+);
+
+const recommendationProvider = new UnconfiguredRecommendationProvider();
+const recommendationBuffer = new RecommendationBufferService(redis);
+const recommendationsService = new RecommendationsService(
+  recommendationProvider,
+  recommendationBuffer,
+  listingsRepository,
+  listingImagesService,
+);
+const recommendationsController = new RecommendationsController(
+  recommendationsService,
+);
+
+app.use(
+  "/api/v1/recommendations",
+  createRecommendationsRoutes(recommendationsController, authenticate.authenticate),
 );
 
 // Public test route

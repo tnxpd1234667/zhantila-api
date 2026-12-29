@@ -1,7 +1,6 @@
 import "dotenv/config";
 import "reflect-metadata";
 import { execFileSync } from "node:child_process";
-import path from "node:path";
 import { Sequelize as SequelizeCore } from "sequelize";
 import { Sequelize } from "sequelize-typescript";
 import {
@@ -81,14 +80,11 @@ export async function ensureTestDatabase(): Promise<void> {
 export function runTestMigrations(): void {
   requireTestDatabaseName();
 
-  const cliPath = path.resolve(
-    process.cwd(),
-    "node_modules",
-    ".bin",
-    "sequelize-cli",
-  );
+  // Invoke sequelize-cli's JS entry point via Node so migrations run reliably
+  // on Windows, macOS, and Linux without relying on POSIX `.bin` shell shims.
+  const cliEntry = require.resolve("sequelize-cli/lib/sequelize");
 
-  execFileSync(cliPath, ["db:migrate"], {
+  execFileSync(process.execPath, [cliEntry, "db:migrate"], {
     cwd: process.cwd(),
     env: { ...process.env, NODE_ENV: "test" },
     stdio: "pipe",
