@@ -24,6 +24,8 @@ import {
   type RoadRoutingProvider,
 } from "../../logistics/provider/roadRoutingProvider";
 import { ReferralAttributions } from "../../../Infrastructure/postgres-sequelize/models/ReferralAttributions";
+import { Locations } from "../../../Infrastructure/postgres-sequelize/models/Locations";
+import { ShopLocations } from "../../../Infrastructure/postgres-sequelize/models/ShopLocations";
 import { Op } from "sequelize";
 import { ForbiddenError, UnauthorizedError } from "../../users/errors/user.errors";
 import {
@@ -146,11 +148,44 @@ export class OrdersService {
       deliveryRateSnapshot: Record<string, unknown>;
     } | null = null;
 
-    if (
-      input.delivery_address &&
-      input.origin_lat !== undefined &&
-      input.origin_lng !== undefined
-    ) {
+    let resolvedOriginLat: number | null = input.origin_lat ?? null;
+    let resolvedOriginLng: number | null = input.origin_lng ?? null;
+
+    if (input.delivery_mode === "delivery" && !input.delivery_address) {
+      throw new ApplicationError(
+        "Delivery address is required when delivery_mode is 'delivery'.",
+        { statusCode: 400, code: "DELIVERY_ADDRESS_REQUIRED" },
+      );
+    }
+
+    if (input.delivery_address && input.delivery_mode !== "pickup") {
+      // Resolve seller origin from persisted shop_locations if caller did not pass explicit coordinates.
+      if (resolvedOriginLat === null || resolvedOriginLng === null) {
+        const shopLocs = await ShopLocations.findAll({
+          where: { shopId: input.shop_id },
+          include: [{ model: Locations, as: "location", required: false }],
+        });
+        for (const sl of shopLocs) {
+          if (sl.latitude !== null && sl.longitude !== null) {
+            resolvedOriginLat = Number(sl.latitude);
+            resolvedOriginLng = Number(sl.longitude);
+            break;
+          }
+          if (sl.location?.latitude != null && sl.location?.longitude != null) {
+            resolvedOriginLat = Number(sl.location.latitude);
+            resolvedOriginLng = Number(sl.location.longitude);
+            break;
+          }
+        }
+      }
+
+      if (resolvedOriginLat === null || resolvedOriginLng === null) {
+        throw new ApplicationError(
+          "Shop delivery origin coordinates are missing. The seller must configure a shop location before delivery quotes can be calculated.",
+          { statusCode: 422, code: "SHOP_ORIGIN_MISSING" },
+        );
+      }
+
       const deliverySettingRow = await PlatformSettings.findOne({
         where: { key: DELIVERY_PRICING_SETTING_KEY },
       });
@@ -165,7 +200,7 @@ export class OrdersService {
 
       const router = this.hooks.routingProvider ?? new UnconfiguredRoutingProvider();
       const route = await router.calculateRoadRoute(
-        { lat: input.origin_lat, lng: input.origin_lng },
+        { lat: resolvedOriginLat, lng: resolvedOriginLng },
         {
           lat: input.delivery_address.latitude,
           lng: input.delivery_address.longitude,
@@ -404,8 +439,8 @@ export class OrdersService {
           deliveryNeighborhood: input.delivery_address?.neighborhood ?? null,
           deliveryLat: input.delivery_address?.latitude ?? null,
           deliveryLng: input.delivery_address?.longitude ?? null,
-          originLat: input.origin_lat ?? null,
-          originLng: input.origin_lng ?? null,
+          originLat: resolvedOriginLat,
+          originLng: resolvedOriginLng,
           deliveryRateSnapshot,
           returnPolicySnapshot: returnPolicySetting ? { ...returnPolicySetting } : null,
           notes: input.notes ?? null,

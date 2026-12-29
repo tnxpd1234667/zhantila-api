@@ -27,6 +27,7 @@ export const createOrderSchema = z.object({
   idempotency_key: z.string().trim().min(1).max(128).optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   items: z.array(createOrderItemSchema).min(1).max(50),
+  delivery_mode: z.enum(["delivery", "pickup"]).optional(),
   delivery_address: createOrderAddressSchema.optional(),
   origin_lat: z.number().finite().min(-90).max(90).optional(),
   origin_lng: z.number().finite().min(-180).max(180).optional(),
