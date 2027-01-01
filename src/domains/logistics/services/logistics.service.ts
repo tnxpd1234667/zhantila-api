@@ -9,6 +9,8 @@ import {
   ReturnRequests,
   type ReturnPolicyType,
 } from "../../../Infrastructure/postgres-sequelize/models/ReturnRequests";
+import { Locations } from "../../../Infrastructure/postgres-sequelize/models/Locations";
+import { ShopLocations } from "../../../Infrastructure/postgres-sequelize/models/ShopLocations";
 import { Shops } from "../../../Infrastructure/postgres-sequelize/models/Shops";
 import { ForbiddenError, UnauthorizedError } from "../../users/errors/user.errors";
 import { centsToDecimal, decimalToCents } from "../../orders/utils/money";
@@ -103,6 +105,40 @@ export class LogisticsService {
     return settings;
   }
 
+  /**
+   * Deterministic seller delivery origin resolution from persisted shop_locations.
+   * Orders by id ASC so multi-location shops always select the same primary origin.
+   */
+  async resolveShopOrigin(shopId: string): Promise<{ lat: number; lng: number; shopLocationId: string }> {
+    const shopLocs = await ShopLocations.findAll({
+      where: { shopId },
+      include: [{ model: Locations, as: "location", required: false }],
+      order: [["id", "ASC"]],
+    });
+
+    for (const sl of shopLocs) {
+      if (sl.latitude !== null && sl.longitude !== null) {
+        const lat = Number(sl.latitude);
+        const lng = Number(sl.longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return { lat, lng, shopLocationId: sl.id };
+        }
+      }
+      if (sl.location?.latitude != null && sl.location?.longitude != null) {
+        const lat = Number(sl.location.latitude);
+        const lng = Number(sl.location.longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return { lat, lng, shopLocationId: sl.id };
+        }
+      }
+    }
+
+    throw new ApplicationError(
+      "Shop delivery origin coordinates are missing. The seller must configure a shop location before delivery quotes can be calculated.",
+      { statusCode: 422, code: "SHOP_ORIGIN_MISSING" },
+    );
+  }
+
   async quoteDelivery(input: DeliveryQuoteInput) {
     const settings = await this.getDeliveryPricingSettings();
     if (!settings || !settings.active) {
@@ -112,9 +148,29 @@ export class LogisticsService {
       );
     }
 
+    let originLat: number;
+    let originLng: number;
+    let originSource: "shop_location" | "explicit_legacy";
+
+    if (input.shop_id) {
+      const origin = await this.resolveShopOrigin(input.shop_id);
+      originLat = origin.lat;
+      originLng = origin.lng;
+      originSource = "shop_location";
+    } else if (input.origin_lat !== undefined && input.origin_lng !== undefined) {
+      originLat = input.origin_lat;
+      originLng = input.origin_lng;
+      originSource = "explicit_legacy";
+    } else {
+      throw new ApplicationError("Provide shop_id or origin coordinates.", {
+        statusCode: 400,
+        code: "ORIGIN_REQUIRED",
+      });
+    }
+
     // Actual road distance from configured provider — NEVER silently fall back to Haversine.
     const route = await this.routingProvider.calculateRoadRoute(
-      { lat: input.origin_lat, lng: input.origin_lng },
+      { lat: originLat, lng: originLng },
       { lat: input.delivery_lat, lng: input.delivery_lng },
     );
     const fee = calculateDeliveryFee(route.distanceMeters, settings.rate_per_meter);
@@ -131,6 +187,7 @@ export class LogisticsService {
       policy_version: settings.policy_version,
       delivery_fee: fee,
       calculation_method: "road_routing" as const,
+      origin_source: originSource,
       provider: route.provider,
       provider_reference: route.providerReference,
       mode: route.mode,

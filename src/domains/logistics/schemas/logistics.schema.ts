@@ -30,12 +30,22 @@ export const returnPolicySettingsSchema = z.object({
   policy_version: z.number().int().min(1).default(1),
 });
 
-export const deliveryQuoteSchema = z.object({
-  origin_lat: z.number().finite().min(-90).max(90),
-  origin_lng: z.number().finite().min(-180).max(180),
-  delivery_lat: z.number().finite().min(-90).max(90),
-  delivery_lng: z.number().finite().min(-180).max(180),
-});
+export const deliveryQuoteSchema = z
+  .object({
+    shop_id: z.uuid().optional(),
+    origin_lat: z.number().finite().min(-90).max(90).optional(),
+    origin_lng: z.number().finite().min(-180).max(180).optional(),
+    delivery_lat: z.number().finite().min(-90).max(90),
+    delivery_lng: z.number().finite().min(-180).max(180),
+  })
+  .refine(
+    (v) =>
+      Boolean(v.shop_id) ||
+      (v.origin_lat !== undefined && v.origin_lng !== undefined),
+    {
+      message: "Provide shop_id (preferred) or both origin_lat and origin_lng.",
+    },
+  );
 
 export const fulfillmentStatusSchema = z.enum([
   "pending",

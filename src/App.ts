@@ -554,11 +554,6 @@ const listingsService = new ListingsService(
 );
 const listingsController = new ListingsController(listingsService);
 
-app.use(
-  "/api/v1/listings",
-  createListingsRoutes(listingsController, authenticate.authenticate),
-);
-
 const recommendationProvider = new UnconfiguredRecommendationProvider();
 const recommendationBuffer = new RecommendationBufferService(redis);
 const recommendationsService = new RecommendationsService(
@@ -571,6 +566,18 @@ const recommendationsController = new RecommendationsController(
   recommendationsService,
 );
 
+app.use(
+  "/api/v1/listings",
+  createListingsRoutes(
+    listingsController,
+    authenticate.authenticate,
+    (req, res, next) => {
+      void recommendationsController.getRecommendations(req, res, next);
+    },
+  ),
+);
+
+// Deprecated compatibility mount — migrate consumers to GET /api/v1/listings/feed.
 app.use(
   "/api/v1/recommendations",
   createRecommendationsRoutes(recommendationsController, authenticate.authenticate),

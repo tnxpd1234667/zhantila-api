@@ -120,7 +120,16 @@ describe("M5 Finalized Rules + M2 Location Snapshots + M3 Interactions (PostgreS
   }
 
   it("uses actual road distance, detects stale quote changes, snapshots order terms & blocks cancelled fulfillment", async () => {
-    const { seller, buyer, shop, listing } = await seedFixture();
+    const { seller, buyer, location, shop, listing } = await seedFixture();
+
+    await ShopLocations.create({
+      shopId: shop.id,
+      locationId: location.id,
+      provider: "geoapify",
+      providerPlaceId: `gp-origin-${randomUUID().slice(0, 8)}`,
+      latitude: 9.0,
+      longitude: 38.75,
+    });
 
     await logistics.upsertDeliveryPricingSettings(seller.id, {
       rate_per_meter: "0.01",

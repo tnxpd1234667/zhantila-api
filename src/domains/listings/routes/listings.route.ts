@@ -17,6 +17,7 @@ import {
 export function createListingsRoutes(
   listingsController: ListingsController,
   authenticate: RequestHandler,
+  feedHandler?: RequestHandler,
 ): Router {
   const router = Router();
 
@@ -28,6 +29,12 @@ export function createListingsRoutes(
     }
     void authenticate(req, res, next);
   };
+
+  // Listings-facing discovery feed (CTO boundary: Listings consumes internal Recommendation service).
+  // Must be registered BEFORE `/:id` so "feed" is never parsed as a listing UUID.
+  if (feedHandler) {
+    router.get("/feed", optionalAuthenticate, feedHandler);
+  }
 
   router.get(
     "/",

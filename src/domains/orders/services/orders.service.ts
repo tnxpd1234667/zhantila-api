@@ -148,8 +148,8 @@ export class OrdersService {
       deliveryRateSnapshot: Record<string, unknown>;
     } | null = null;
 
-    let resolvedOriginLat: number | null = input.origin_lat ?? null;
-    let resolvedOriginLng: number | null = input.origin_lng ?? null;
+    let resolvedOriginLat: number | null = null;
+    let resolvedOriginLng: number | null = null;
 
     if (input.delivery_mode === "delivery" && !input.delivery_address) {
       throw new ApplicationError(
@@ -159,21 +159,29 @@ export class OrdersService {
     }
 
     if (input.delivery_address && input.delivery_mode !== "pickup") {
-      // Resolve seller origin from persisted shop_locations if caller did not pass explicit coordinates.
-      if (resolvedOriginLat === null || resolvedOriginLng === null) {
-        const shopLocs = await ShopLocations.findAll({
-          where: { shopId: input.shop_id },
-          include: [{ model: Locations, as: "location", required: false }],
-        });
-        for (const sl of shopLocs) {
-          if (sl.latitude !== null && sl.longitude !== null) {
-            resolvedOriginLat = Number(sl.latitude);
-            resolvedOriginLng = Number(sl.longitude);
+      // STRICT server-side seller origin resolution from persisted shop_locations.
+      // Client-supplied origin_lat/origin_lng are ignored so delivery pricing cannot be spoofed.
+      const shopLocs = await ShopLocations.findAll({
+        where: { shopId: input.shop_id },
+        include: [{ model: Locations, as: "location", required: false }],
+        order: [["id", "ASC"]],
+      });
+      for (const sl of shopLocs) {
+        if (sl.latitude !== null && sl.longitude !== null) {
+          const lat = Number(sl.latitude);
+          const lng = Number(sl.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            resolvedOriginLat = lat;
+            resolvedOriginLng = lng;
             break;
           }
-          if (sl.location?.latitude != null && sl.location?.longitude != null) {
-            resolvedOriginLat = Number(sl.location.latitude);
-            resolvedOriginLng = Number(sl.location.longitude);
+        }
+        if (sl.location?.latitude != null && sl.location?.longitude != null) {
+          const lat = Number(sl.location.latitude);
+          const lng = Number(sl.location.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            resolvedOriginLat = lat;
+            resolvedOriginLng = lng;
             break;
           }
         }
