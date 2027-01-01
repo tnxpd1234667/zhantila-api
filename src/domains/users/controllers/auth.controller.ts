@@ -15,6 +15,7 @@ import type { Users } from "../../../Infrastructure/postgres-sequelize/models";
 import { AuthCallBackResponse } from "../response-schemas/authCallback.response";
 
 const DEFAULT_LOCATION_ID = "10000000-0000-4000-8000-000000000002";
+const DEFAULT_POST_AUTH_REDIRECT_URL = "http://localhost:5173/account";
 
 export class AuthController {
   
@@ -85,12 +86,7 @@ export class AuthController {
         });
 
         this.sendCookie(res, result.sessionId);
-        res.status(201).json({
-          success: true,
-          message: "Registration successful",
-          data: this.toPublicUser(result.user),
-          
-        });
+        res.redirect(302, this.getPostAuthRedirectUrl());
 
         return;
       }
@@ -98,15 +94,17 @@ export class AuthController {
       const result = await this.authService.handleLogin(identity);
 
       this.sendCookie(res, result.sessionId);
-      res.status(200).json({
-        success: true,
-        message: "Login successful",
-        data: this.toPublicUser(result.user),
-        
-      });
+      res.redirect(302, this.getPostAuthRedirectUrl());
     } catch (error) {
       next(error);
     }    
+  }
+
+  private getPostAuthRedirectUrl(): string {
+    return (
+      process.env.FRONTEND_ACCOUNT_REDIRECT_URL?.trim() ||
+      DEFAULT_POST_AUTH_REDIRECT_URL
+    );
   }
 
   private sendCookie(

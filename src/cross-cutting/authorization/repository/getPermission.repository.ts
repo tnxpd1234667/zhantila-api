@@ -12,27 +12,41 @@ export interface RoleHierarchyWeights {
 }
 
 export class GetPermissionRepository {
-    constructor (private readonly redis: Redis){}
+    constructor(private readonly redis: Redis) { }
 
-     async hasPermission(
+    async hasPermission(
         userId: string,
         permissionName: string
     ): Promise<boolean> {
         const userRole = await PlatformUserRoles.findOne({
             where: { userId },
+            attributes: ["id"],
+            subQuery: false,
             include: [
                 {
                     model: PlatformRoles,
+                    as: "role",
+                    attributes: ["id"],
                     required: true,
                     include: [
                         {
-                            model: PlatformPermissions,
-                            where: { name: permissionName },
-                            required: true
-                        }
-                    ]
-                }
-            ]
+                            model: PlatformRolePermissions,
+                            as: "rolePermissions",
+                            attributes: ["id"],
+                            required: true,
+                            include: [
+                                {
+                                    model: PlatformPermissions,
+                                    as: "permission",
+                                    attributes: ["id"],
+                                    where: { name: permissionName },
+                                    required: true,
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
         });
 
         return !!userRole;
@@ -83,5 +97,5 @@ export class GetPermissionRepository {
             targetUserRoleWeight,
         };
     }
-    
+
 }
