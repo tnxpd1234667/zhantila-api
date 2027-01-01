@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Sequelize } from "sequelize-typescript";
 import { Listings } from "../../../../Infrastructure/postgres-sequelize/models/Listings";
 import { ProductWholesaleTiers } from "../../../../Infrastructure/postgres-sequelize/models/ProductWholesaleTiers";
+import { ReferralAttributions } from "../../../../Infrastructure/postgres-sequelize/models/ReferralAttributions";
 import {
   InsufficientStockError,
   InvalidOrderTransitionError,
@@ -140,6 +141,7 @@ describe("OrdersService", () => {
       },
     ] as never);
     jest.spyOn(ProductWholesaleTiers, "findAll").mockResolvedValue([] as never);
+    jest.spyOn(ReferralAttributions, "findAll").mockResolvedValue([] as never);
 
     await expect(
       service.createOrder("buyer-1", {
@@ -147,6 +149,7 @@ describe("OrdersService", () => {
         items: [{ listing_id: "listing-1", quantity: 5 }],
       }),
     ).rejects.toThrow(InsufficientStockError);
+    expect(repository.adjustProductStock).not.toHaveBeenCalled();
     expect(tx.rollback).toHaveBeenCalledTimes(1);
   });
 

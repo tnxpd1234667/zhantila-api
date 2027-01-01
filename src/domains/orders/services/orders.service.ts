@@ -420,7 +420,9 @@ export class OrdersService {
       const distanceMeters = precomputedDelivery?.distanceMeters ?? null;
       const deliveryFee = precomputedDelivery?.deliveryFee ?? "0.00";
       const deliveryFeeCents = precomputedDelivery?.deliveryFeeCents ?? 0n;
-      const deliveryRateSnapshot = precomputedDelivery?.deliveryRateSnapshot ?? null;
+      const deliveryRateSnapshot =
+        precomputedDelivery?.deliveryRateSnapshot ??
+        (input.delivery_mode === "pickup" ? { calculation_method: "pickup" } : null);
 
       const totalAmount = centsToDecimal(subtotalCents + deliveryFeeCents);
 
