@@ -552,8 +552,6 @@ const listingsService = new ListingsService(
   getPermissionService,
   sequelize,
 );
-const listingsController = new ListingsController(listingsService);
-
 const recommendationProvider = new UnconfiguredRecommendationProvider();
 const recommendationBuffer = new RecommendationBufferService(redis);
 const recommendationsService = new RecommendationsService(
@@ -565,16 +563,14 @@ const recommendationsService = new RecommendationsService(
 const recommendationsController = new RecommendationsController(
   recommendationsService,
 );
+const listingsController = new ListingsController(
+  listingsService,
+  recommendationsService,
+);
 
 app.use(
   "/api/v1/listings",
-  createListingsRoutes(
-    listingsController,
-    authenticate.authenticate,
-    (req, res, next) => {
-      void recommendationsController.getRecommendations(req, res, next);
-    },
-  ),
+  createListingsRoutes(listingsController, authenticate.authenticate),
 );
 
 // Deprecated compatibility mount — migrate consumers to GET /api/v1/listings/feed.

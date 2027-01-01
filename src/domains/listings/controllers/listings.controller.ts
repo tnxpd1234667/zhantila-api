@@ -8,9 +8,60 @@ import type {
   UpdateListingInput,
 } from "../request-schemas/listings.schema";
 import type { ListingsService } from "../services/listings.service";
+import { getRecommendationsQuerySchema } from "../../recommendations/request-schemas/recommendations.schema";
+
+export interface ListingFeedProvider {
+  getRecommendations(
+    query: {
+      page: number;
+      limit: number;
+      listing_type?: "product" | "service" | "skill";
+      category_id?: string;
+    },
+    userId?: string,
+  ): Promise<{ data: unknown[]; meta: unknown }>;
+}
 
 export class ListingsController {
-  constructor(private readonly listingsService: ListingsService) {}
+  constructor(
+    private readonly listingsService: ListingsService,
+    private readonly feedProvider?: ListingFeedProvider,
+  ) {}
+
+  async getFeed(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      if (!this.feedProvider) {
+        throw new ApplicationError("Discovery feed service is not configured.", {
+          statusCode: 503,
+          code: "FEED_SERVICE_UNAVAILABLE",
+        });
+      }
+      const parsed = getRecommendationsQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        throw new ApplicationError("Invalid feed query parameters.", {
+          statusCode: 400,
+          code: "INVALID_QUERY",
+        });
+      }
+      const actorUserId = req.user?.userId ?? req.user?.id;
+      const result = await this.feedProvider.getRecommendations(
+        parsed.data,
+        actorUserId,
+      );
+      res.status(200).json({
+        success: true,
+        message: "Listings feed retrieved successfully.",
+        data: result.data,
+        meta: result.meta,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 
   async getAllListings(
     req: Request,
