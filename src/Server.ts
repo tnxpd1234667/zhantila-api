@@ -8,7 +8,7 @@ const PORT = Number(process.env.PORT) || 5000;
 async function startServer(): Promise<void> {
   await connectDatabase();
   await connectRedis();
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Zhantila API is running on port ${PORT}`);
     console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
   });
